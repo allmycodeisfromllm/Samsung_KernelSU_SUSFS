@@ -71,6 +71,10 @@ runs:
       "$COMMON/scripts/config" --file "$target_config" --disable CONFIG_KDP
       "$COMMON/scripts/config" --file "$target_config" --disable CONFIG_KDP_NS
       "$COMMON/scripts/config" --file "$target_config" --disable CONFIG_KNOX_NCM
+      "$COMMON/scripts/config" --file "$target_config" --disable CONFIG_SECURITY_DSMS
+      "$COMMON/scripts/config" --file "$target_config" --disable CONFIG_NGKSM
+      "$COMMON/scripts/config" --file "$target_config" --disable CONFIG_NGKPAD
+      "$COMMON/scripts/config" --file "$target_config" --disable CONFIG_KZT
       else
        echo "WARNING: Config file not found: $target_config"
       fi
