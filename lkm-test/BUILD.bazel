@@ -1,0 +1,20 @@
+# Isolated package for the LKM smoke-test module. The lkm-test.yml workflow
+# copies this file plus lkmtest.c into $CONFIG/projects/s5e8845/lkmtest/ AFTER
+# the kernel source is laid out and the kernel is already built and uploaded, so
+# nothing here can affect the //projects/s5e8845:s5e8845_user build.
+#
+# ddk_module builds an out-of-tree module against a given kernel_build, so the
+# result shares that kernel's vermagic. If this Kleaf drop does not export
+# ddk_module (older layouts put it elsewhere), the build step is best-effort
+# (continue-on-error) and the kernel artifact is unaffected - build the module
+# in the local container against the uploaded Module.symvers instead.
+
+load("//build/kernel/kleaf:kernel.bzl", "ddk_module")
+
+ddk_module(
+    name = "lkmtest",
+    srcs = ["lkmtest.c"],
+    out = "lkmtest.ko",
+    kernel_build = "//projects/s5e8845:s5e8845_user",
+    visibility = ["//visibility:public"],
+)

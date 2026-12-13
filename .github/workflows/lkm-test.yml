@@ -1,0 +1,218 @@
+name: Build A556B LKM-test kernel
+
+# A deliberately bare SM-A556B kernel for the LKM experiment: der-meddler/A556B-source
+# built the same way a556b.yml builds it (same source, toolchain, Samsung-security nuke
+# and the Wi-Fi/BT protected-exports removal) but WITHOUT KernelSU-Next, SUSFS, NoMount
+# or any other root/feature action.
+#
+# Why KSU-less: you cannot test loading a KernelSU LKM onto a kernel that already has KSU
+# compiled in - the two conflict. This produces a clean, de-protected base (UH/RKP/KDP off,
+# KALLSYMS_ALL on) that a loadable module can be loaded onto at runtime.
+#
+# It also tries, best-effort, to build a tiny ddk_module (lkmtest.ko) matched to this exact
+# kernel so you can prove runtime module loading end to end. If this Kleaf drop doesn't
+# support ddk_module the kernel is still produced; build the module in the container against
+# the uploaded Module.symvers instead.
+#
+# Flash the AnyKernel3 zip as usual; vendor_boot, init_boot, vendor_dlkm and dtbo stay stock.
+
+permissions:
+  contents: read
+  actions: write
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Branch, tag or commit of der-meddler/A556B-source to build
+        required: true
+        type: string
+        default: main
+      runner:
+        description: Where to build (local = free self-hosted runner in the Droidspaces container)
+        required: true
+        type: choice
+        options: [local, github]
+        default: local
+      lto:
+        description: LTO (default = Samsung's LTO_NONE)
+        required: true
+        type: choice
+        options: [default, thin, full]
+        default: default
+      kernel_suffix:
+        description: Suffix appended to uname -r
+        required: false
+        type: string
+        default: -LKMtest
+      clean:
+        description: local runner only, throw away the Bazel output of the previous build first
+        type: boolean
+        default: false
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.runner }}
+
+env:
+  # Keep WildKernels' branch name: the configs action keys the defconfig nuke on SM-A556.
+  BRANCH: SM-A556B-Oneui7
+  KERNEL_VER: "6.1"
+  ANDROID_VER: android14
+  BUILD_LTO: ${{ inputs.lto }}
+  LOCAL_BAZEL_FLAGS: --config=local --make_jobs=6
+
+jobs:
+  build:
+    name: SM-A556B LKM-test ${{ inputs.source_ref }} on ${{ inputs.runner }}
+    runs-on: >-
+      ${{ inputs.runner == 'local' && fromJSON('["self-hosted", "droidspaces"]') || 'ubuntu-latest' }}
+    timeout-minutes: 300
+
+    steps:
+      - name: Checkout builder
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Workspace paths
+        run: echo "CONFIG=$GITHUB_WORKSPACE/a556b" >> "$GITHUB_ENV"
+
+      # ---- hosted runner only: make room for the toolchain and the Bazel output ----
+      - name: Free disk space
+        if: inputs.runner == 'github'
+        uses: endersonmenezes/free-disk-space@v3
+        with:
+          remove_android: true
+          remove_dotnet: true
+          remove_haskell: true
+          remove_tool_cache: true
+          remove_swap: true
+          remove_packages: "azure-cli google-cloud-cli microsoft-edge-stable google-chrome-stable firefox postgresql* temurin-* *llvm* mysql* dotnet-sdk-*"
+          remove_packages_one_command: true
+          remove_folders: "/usr/share/swift /usr/share/miniconda /usr/share/az* /usr/local/lib/node_modules /usr/local/share/chromium /usr/local/share/powershell /usr/local/julia /usr/local/aws-cli /usr/local/aws-sam-cli /usr/share/gradle"
+          rm_cmd: "rmz"
+          rmz_version: "3.1.1"
+          testing: false
+
+      - name: Setup more swap (for LTO)
+        if: inputs.runner == 'github'
+        uses: pierotofy/set-swap-space@master
+        with:
+          swap-size-gb: 25
+
+      # ---- local runner only ----
+      - name: Clean previous Bazel output
+        if: inputs.runner == 'local' && inputs.clean
+        run: |
+          if [ -x "$CONFIG/tools/bazel" ] && [ -f "$CONFIG/WORKSPACE" ]; then
+            (cd "$CONFIG" && tools/bazel clean --expunge) || true
+          fi
+
+      # ---- sources ----
+      - name: WildKernels patches and AnyKernel3
+        uses: ./.github/actions/a556b/dependencies
+
+      - name: Kernel source
+        uses: ./.github/actions/a556b/source
+        with:
+          ref: ${{ inputs.source_ref }}
+
+      - name: Kleaf toolchain
+        uses: ./.github/actions/a556b/toolchain
+
+      - name: Path variables
+        uses: ./.github/actions/a556b/env-variables
+
+      # ---- no root/feature actions: this is the whole point ----
+
+      - name: Kernel configuration (Samsung security off, KALLSYMS/overlayfs on)
+        uses: ./.github/actions/configs
+
+      - name: Kernel name
+        uses: ./.github/actions/a556b/kernel-name
+        with:
+          suffix: ${{ inputs.kernel_suffix }}
+
+      - name: Remove protected exports (Wi-Fi and Bluetooth with stock modules)
+        uses: ./.github/actions/abi-export
+
+      - name: Configure LTO
+        uses: ./.github/actions/lto
+
+      - name: Artifact name
+        run: echo "FILE_NAME=A556B-LKMtest-${SOURCE_TAG:-${{ inputs.source_ref }}}" >> "$GITHUB_ENV"
+
+      # ---- build the kernel ----
+      - name: Build
+        uses: ./.github/actions/a556b/build
+        with:
+          bazel_flags: ${{ inputs.runner == 'local' && env.LOCAL_BAZEL_FLAGS || '' }}
+
+      - name: Prepare AnyKernel3
+        uses: ./.github/actions/a556b/ak3zip-prep
+
+      - name: Upload AnyKernel3 artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ env.FILE_NAME }}-AnyKernel3
+          path: ./AnyKernel3/**
+          compression-level: 9
+          if-no-files-found: error
+
+      - name: Collect Image, config and Module.symvers
+        if: ${{ always() }}
+        run: |
+          mkdir -p lkm-out
+          [ -f ./AnyKernel3/Image ] && cp ./AnyKernel3/Image lkm-out/ || true
+          [ -f ./ikconfig.txt ] && cp ./ikconfig.txt lkm-out/ || true
+          # Module.symvers lets you build a vermagic-matching module in the container later.
+          sv=$(find "$CONFIG/bazel-bin/projects/s5e8845" -maxdepth 2 -name Module.symvers 2>/dev/null | head -n1 || true)
+          [ -n "$sv" ] && cp -L "$sv" lkm-out/Module.symvers || echo "Module.symvers not found"
+          ls -la lkm-out
+
+      - name: Upload kernel-dev artifact (Image, config, Module.symvers)
+        if: ${{ always() && hashFiles('lkm-out/Image') != '' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ env.FILE_NAME }}-kernel-dev
+          path: ./lkm-out/**
+
+      # ---- best-effort: a tiny module matched to this kernel, to prove loading end to end ----
+      - name: Build LKM smoke-test module (best-effort; needs Kleaf ddk_module)
+        id: lkmtest
+        continue-on-error: true
+        run: |
+          set -euxo pipefail
+          mkdir -p "$CONFIG/projects/s5e8845/lkmtest"
+          cp "$GITHUB_WORKSPACE/lkm-test/lkmtest.c" "$CONFIG/projects/s5e8845/lkmtest/lkmtest.c"
+          cp "$GITHUB_WORKSPACE/lkm-test/BUILD.bazel" "$CONFIG/projects/s5e8845/lkmtest/BUILD.bazel"
+          cd "$CONFIG"
+          FLAGS=""
+          [ "${{ inputs.runner }}" = "local" ] && FLAGS="$LOCAL_BAZEL_FLAGS"
+          BAZEL_LTO=""
+          { [ "$BUILD_LTO" = "thin" ] || [ "$BUILD_LTO" = "full" ]; } && BAZEL_LTO="--lto=$BUILD_LTO"
+          tools/bazel build --nocheck_bzl_visibility --config=stamp --verbose_failures \
+            $BAZEL_LTO $FLAGS //projects/s5e8845/lkmtest:lkmtest
+          cp -L bazel-bin/projects/s5e8845/lkmtest/lkmtest.ko "$GITHUB_WORKSPACE/lkmtest.ko"
+          echo "built lkmtest.ko: $(stat -c %s "$GITHUB_WORKSPACE/lkmtest.ko") bytes"
+
+      - name: Upload LKM smoke-test module
+        if: steps.lkmtest.outcome == 'success'
+        uses: actions/upload-artifact@v6
+        with:
+          name: lkmtest-ko
+          path: ./lkmtest.ko
+          if-no-files-found: error
+
+      - name: Build summary
+        if: ${{ always() }}
+        run: |
+          {
+            echo "## ${FILE_NAME:-LKM-test build}"
+            echo "- source: ${SOURCE_TAG:-?} (\`${SOURCE_SHA:-?}\`) of der-meddler/A556B-source @ \`${{ inputs.source_ref }}\`"
+            echo "- runner: ${{ inputs.runner }}, LTO: ${{ inputs.lto }}"
+            echo "- KernelSU: NOT built in (KSU-less base for the LKM experiment)"
+            if [ -f AnyKernel3/Image ]; then echo "- Image: $(stat -c %s AnyKernel3/Image) bytes"; else echo "- Image: missing"; fi
+            echo "- lkmtest.ko in-run build: ${{ steps.lkmtest.outcome }}"
+            if grep -q '^# CONFIG_UH is not set' ikconfig.txt 2>/dev/null; then echo "- UH/RKP/KDP: off (confirmed in embedded config)"; fi
+          } >> "$GITHUB_STEP_SUMMARY"
