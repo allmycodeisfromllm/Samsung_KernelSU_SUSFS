@@ -214,7 +214,9 @@ jobs:
           tools/bazel build --nocheck_bzl_visibility --config=stamp --sandbox_debug \
             --verbose_failures --debug_make_verbosity=I $BAZEL_LTO $FLAGS \
             //projects/s5e8845/lkmtest:lkmtest
-          cp -L bazel-bin/projects/s5e8845/lkmtest/lkmtest.ko "$GITHUB_WORKSPACE/lkmtest.ko"
+          # ddk_module puts its outputs under <package>/<target name>/: run 49416863012 built
+          # bazel-bin/projects/s5e8845/lkmtest/lkmtest/lkmtest.ko and failed only at this copy
+          cp -L bazel-bin/projects/s5e8845/lkmtest/lkmtest/lkmtest.ko "$GITHUB_WORKSPACE/lkmtest.ko"
           echo "built lkmtest.ko: $(stat -c %s "$GITHUB_WORKSPACE/lkmtest.ko") bytes"
 
       - name: Upload LKM smoke-test module
