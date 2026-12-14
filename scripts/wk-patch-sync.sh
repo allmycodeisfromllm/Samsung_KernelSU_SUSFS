@@ -19,7 +19,7 @@
 # Environment (all optional):
 #   WK_BRANCH         his branch                                  [SM-A556B-Oneui7]
 #   WK_REPO           his repository                              [https://github.com/WildKernels/Samsung_Kernels.git]
-#   SRC_REPO          our source repository                       [https://github.com/der-meddler/A556B-source.git]
+#   SRC_REPO          our source repository                       [https://github.com/allmycodeisfromllm/A556B-source.git]
 #   SRC_REF           branch or tag of it to check against        [main]
 #   PATCH_DIR         the current patch set                       [<repo>/patches/a556b]
 #   WORK              scratch directory (recreated)               [./wk-sync]
@@ -31,7 +31,7 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 WK_BRANCH=${WK_BRANCH:-SM-A556B-Oneui7}
 WK_REPO=${WK_REPO:-https://github.com/WildKernels/Samsung_Kernels.git}
-SRC_REPO=${SRC_REPO:-https://github.com/der-meddler/A556B-source.git}
+SRC_REPO=${SRC_REPO:-https://github.com/allmycodeisfromllm/A556B-source.git}
 SRC_REF=${SRC_REF:-main}
 PATCH_DIR=${PATCH_DIR:-$ROOT/patches/a556b}
 WORK=${WORK:-$PWD/wk-sync}

@@ -1,6 +1,6 @@
 name: Build A556B kernel
 
-# One device, one source: der-meddler/A556B-source built the WildKernels way
+# One device, one source: allmycodeisfromllm/A556B-source built the WildKernels way
 # (KernelSU-Next + SUSFS + NoMount + BBG + Droidspaces + the rest) with Samsung's
 # Kleaf/Bazel setup for s5e8845. Runs on GitHub's hosted runners or, with
 # runner=local, on the self-hosted runner in the Droidspaces arch container.
@@ -26,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       source_ref:
-        description: Branch, tag or commit of der-meddler/A556B-source to build
+        description: Branch, tag or commit of allmycodeisfromllm/A556B-source to build
         required: true
         type: string
         default: main
@@ -335,7 +335,7 @@ jobs:
         run: |
           {
             echo "## ${FILE_NAME:-build}"
-            echo "- source: ${SOURCE_TAG:-?} (\`${SOURCE_SHA:-?}\`) of der-meddler/A556B-source @ \`${{ inputs.source_ref }}\`"
+            echo "- source: ${SOURCE_TAG:-?} (\`${SOURCE_SHA:-?}\`) of allmycodeisfromllm/A556B-source @ \`${{ inputs.source_ref }}\`"
             echo "- runner: ${{ inputs.runner }}, LTO: ${{ inputs.lto }}"
             if [ -d "$CONFIG/kernel/KernelSU-Next" ]; then
               echo "- KernelSU-Next: $(git -C "$CONFIG/kernel/KernelSU-Next" rev-parse HEAD) (${KSU_GIT_TAG:-} / ${KSU_VERSION:-})"
@@ -386,7 +386,7 @@ jobs:
       - name: Release notes
         run: |
           {
-            echo "SM-A556B (Galaxy A55 5G) kernel built from der-meddler/A556B-source @ \`${{ inputs.source_ref }}\`."
+            echo "SM-A556B (Galaxy A55 5G) kernel built from allmycodeisfromllm/A556B-source @ \`${{ inputs.source_ref }}\`."
             echo
             echo "Flash the AnyKernel3 zip with the KernelSU-Next manager or a custom recovery. Stock vendor_boot, init_boot, vendor_dlkm and dtbo stay in place."
             echo

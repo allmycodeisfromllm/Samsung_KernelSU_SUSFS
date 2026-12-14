@@ -2,7 +2,7 @@ name: Sync WildKernels A556B source patches
 
 # jimsterino maintains the Samsung sources in WildKernels/Samsung_Kernels, one branch per
 # device, with a few of his own commits on top of each Samsung import. His tree cannot be
-# merged into der-meddler/A556B-source (different git history, kernel under kernel/), so
+# merged into allmycodeisfromllm/A556B-source (different git history, kernel under kernel/), so
 # his edits are carried as patches/a556b/*.patch and applied at build time.
 #
 # scripts/wk-patch-sync.sh regenerates that set as the NET change between his last Samsung

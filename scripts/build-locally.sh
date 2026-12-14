@@ -8,7 +8,7 @@
 #
 # Environment (all optional):
 #   WS            workspace root, persistent between runs (toolchain, bazel cache)  [./ws]
-#   SOURCE_REPO   GitHub repo of the kernel source                      [der-meddler/A556B-source]
+#   SOURCE_REPO   GitHub repo of the kernel source                      [allmycodeisfromllm/A556B-source]
 #   SOURCE_REF    branch, tag or commit to build                         [main]
 #   LTO           default | thin | full                                  [default]
 #   KERNEL_SUFFIX suffix appended to uname -r                            [-Wild]
@@ -20,7 +20,7 @@ set -euo pipefail
 
 BUILDER=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 WS=${WS:-$PWD/ws}; WS=$(mkdir -p "$WS" && cd "$WS" && pwd)
-SOURCE_REPO=${SOURCE_REPO:-der-meddler/A556B-source}
+SOURCE_REPO=${SOURCE_REPO:-allmycodeisfromllm/A556B-source}
 SOURCE_REF=${SOURCE_REF:-main}
 LTO=${LTO:-default}
 KERNEL_SUFFIX=${KERNEL_SUFFIX--Wild}

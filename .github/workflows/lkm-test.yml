@@ -1,6 +1,6 @@
 name: Build A556B LKM-test kernel
 
-# A deliberately bare SM-A556B kernel for the LKM experiment: der-meddler/A556B-source
+# A deliberately bare SM-A556B kernel for the LKM experiment: allmycodeisfromllm/A556B-source
 # built the same way a556b.yml builds it (same source, toolchain, Samsung-security nuke
 # and the Wi-Fi/BT protected-exports removal) but WITHOUT KernelSU-Next, SUSFS, NoMount
 # or any other root/feature action.
@@ -27,7 +27,7 @@ on:
   workflow_dispatch:
     inputs:
       source_ref:
-        description: Branch, tag or commit of der-meddler/A556B-source to build
+        description: Branch, tag or commit of allmycodeisfromllm/A556B-source to build
         required: true
         type: string
         default: main
@@ -230,7 +230,7 @@ jobs:
         run: |
           {
             echo "## ${FILE_NAME:-LKM-test build}"
-            echo "- source: ${SOURCE_TAG:-?} (\`${SOURCE_SHA:-?}\`) of der-meddler/A556B-source @ \`${{ inputs.source_ref }}\`"
+            echo "- source: ${SOURCE_TAG:-?} (\`${SOURCE_SHA:-?}\`) of allmycodeisfromllm/A556B-source @ \`${{ inputs.source_ref }}\`"
             echo "- runner: ${{ inputs.runner }}, LTO: ${{ inputs.lto }}"
             echo "- KernelSU: NOT built in (KSU-less base for the LKM experiment)"
             if [ -f AnyKernel3/Image ]; then echo "- Image: $(stat -c %s AnyKernel3/Image) bytes"; else echo "- Image: missing"; fi

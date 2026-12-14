@@ -1,8 +1,8 @@
-# A556B builder (der-meddler fork)
+# A556B builder (allmycodeisfromllm fork)
 
 This fork builds **one** device, the Galaxy A55 5G (SM-A556B, Exynos 1480 / s5e8845,
 android14-6.1), from the pristine Samsung source in
-[der-meddler/A556B-source](https://github.com/der-meddler/A556B-source) instead of a
+[allmycodeisfromllm/A556B-source](https://github.com/allmycodeisfromllm/A556B-source) instead of a
 `WildKernels/Samsung_Kernels` branch. WildKernels' feature actions are used unchanged;
 everything of ours lives in separate files so `git merge upstream/main` stays conflict-free:
 

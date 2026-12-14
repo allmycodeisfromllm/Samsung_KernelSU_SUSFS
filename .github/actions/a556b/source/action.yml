@@ -1,6 +1,6 @@
 name: Fetch A556B kernel source
 description: >
-  Materialise der-meddler/A556B-source (Linux tree at its root, Samsung's Kleaf
+  Materialise allmycodeisfromllm/A556B-source (Linux tree at its root, Samsung's Kleaf
   project configs under projects/) as the kernel/ and projects/ packages of a
   Kleaf workspace in $CONFIG, then apply the small source fixes the SUSFS patch
   needs and pin the Samsung build number into the version string.
@@ -8,7 +8,7 @@ inputs:
   repo:
     description: GitHub repository holding the kernel source
     required: false
-    default: der-meddler/A556B-source
+    default: allmycodeisfromllm/A556B-source
   ref:
     description: Branch, tag or commit of that repository to build
     required: false
