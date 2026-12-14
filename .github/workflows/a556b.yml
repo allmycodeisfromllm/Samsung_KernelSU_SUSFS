@@ -4,6 +4,11 @@ name: Build A556B kernel
 # (KernelSU-Next + SUSFS + NoMount + BBG + Droidspaces + the rest) with Samsung's
 # Kleaf/Bazel setup for s5e8845. Runs on GitHub's hosted runners or, with
 # runner=local, on the self-hosted runner in the Droidspaces arch container.
+# runner=github-large picks the organization's larger GitHub-hosted runner instead: more
+# cores, but billed per minute even for this public repo (the standard runner is free), and
+# it only exists while the repository belongs to an organization on GitHub Team or
+# Enterprise Cloud. The runner's name comes from the LARGE_RUNNER variable (repository or
+# organization), default "kernel-large".
 #
 # Upstream's own workflows (main.yml, kernel-samsung.yml, build.yml) and actions are
 # left untouched so `git merge upstream/main` stays conflict-free; everything of
@@ -26,10 +31,10 @@ on:
         type: string
         default: main
       runner:
-        description: Where to build (local = self-hosted runner in the Droidspaces container)
+        description: Where to build (github = free standard runner, github-large = the organization's paid larger runner, local = self-hosted runner in the Droidspaces container)
         required: true
         type: choice
-        options: [github, local]
+        options: [github, github-large, local]
         default: github
       release_type:
         description: Keep the zip as a workflow artifact only, or also publish a GitHub release
@@ -119,11 +124,24 @@ env:
 jobs:
   build:
     name: SM-A556B ${{ inputs.source_ref }} on ${{ inputs.runner }}
+    # github-large only targets the larger runner when an organization owns the repository; on a
+    # personal account it falls back to ubuntu-latest so the first step can stop with an
+    # explanation, instead of the job waiting a day for a runner that cannot exist.
     runs-on: >-
-      ${{ inputs.runner == 'local' && fromJSON('["self-hosted", "droidspaces"]') || 'ubuntu-latest' }}
-    timeout-minutes: 300
+      ${{ inputs.runner == 'local' && fromJSON('["self-hosted", "droidspaces"]')
+      || inputs.runner == 'github-large' && github.event.repository.owner.type == 'Organization'
+      && (vars.LARGE_RUNNER || 'kernel-large')
+      || 'ubuntu-latest' }}
+    # the larger runner bills per minute, so a hung job there is cut off after two hours
+    timeout-minutes: ${{ inputs.runner == 'github-large' && 120 || 300 }}
 
     steps:
+      - name: Check the larger runner is reachable
+        if: inputs.runner == 'github-large' && github.event.repository.owner.type != 'Organization'
+        run: |
+          echo "::error::runner=github-large needs a repository owned by an organization (this one belongs to a ${{ github.event.repository.owner.type }} account): larger runners only exist for organizations on GitHub Team or Enterprise Cloud. Transfer the repository to the organization, or pick runner=github."
+          exit 1
+
       - name: Checkout builder
         uses: actions/checkout@v5
         with:
@@ -134,7 +152,8 @@ jobs:
           # $CONFIG is the Kleaf workspace root: WORKSPACE, kernel/, projects/, prebuilts/, build/, tools/
           echo "CONFIG=$GITHUB_WORKSPACE/a556b" >> "$GITHUB_ENV"
 
-      # ---- hosted runner only: make room for the toolchain and the Bazel output ----
+      # ---- standard hosted runner only: make room for the toolchain and the Bazel output ----
+      # (a larger runner has 300+ GB of SSD and 32+ GB of RAM, so it skips both steps)
       - name: Free disk space
         if: inputs.runner == 'github'
         uses: endersonmenezes/free-disk-space@v3
