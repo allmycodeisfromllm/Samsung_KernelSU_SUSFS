@@ -9,10 +9,10 @@ name: Build A556B LKM-test kernel
 # compiled in - the two conflict. This produces a clean, de-protected base (UH/RKP/KDP off,
 # KALLSYMS_ALL on) that a loadable module can be loaded onto at runtime.
 #
-# It also tries, best-effort, to build a tiny ddk_module (lkmtest.ko) matched to this exact
-# kernel so you can prove runtime module loading end to end. If this Kleaf drop doesn't
-# support ddk_module the kernel is still produced; build the module in the container against
-# the uploaded Module.symvers instead.
+# It also builds, best-effort, a tiny ddk_module (lkmtest.ko) matched to this exact kernel so
+# you can prove runtime module loading end to end. Samsung's kernel_build exports no DDK
+# headers, so lkm-test/BUILD.bazel depends on ACK's //kernel:all_headers_aarch64 itself; if
+# the module still fails, the kernel artifacts above are unaffected.
 #
 # Flash the AnyKernel3 zip as usual; vendor_boot, init_boot, vendor_dlkm and dtbo stay stock.
 
@@ -178,7 +178,7 @@ jobs:
           path: ./lkm-out/**
 
       # ---- best-effort: a tiny module matched to this kernel, to prove loading end to end ----
-      - name: Build LKM smoke-test module (best-effort; needs Kleaf ddk_module)
+      - name: Build LKM smoke-test module (best-effort, Kleaf ddk_module)
         id: lkmtest
         continue-on-error: true
         run: |
@@ -191,8 +191,12 @@ jobs:
           [ "${{ inputs.runner }}" = "local" ] && FLAGS="$LOCAL_BAZEL_FLAGS"
           BAZEL_LTO=""
           { [ "$BUILD_LTO" = "thin" ] || [ "$BUILD_LTO" = "full" ]; } && BAZEL_LTO="--lto=$BUILD_LTO"
-          tools/bazel build --nocheck_bzl_visibility --config=stamp --verbose_failures \
-            $BAZEL_LTO $FLAGS //projects/s5e8845/lkmtest:lkmtest
+          # The same flags as .github/actions/a556b/build: --debug_make_verbosity is a Kleaf build
+          # setting, so leaving it out changes the configuration and Bazel rebuilds the whole kernel
+          # (14 minutes in run 49182230884) instead of reusing the one the Build step just made.
+          tools/bazel build --nocheck_bzl_visibility --config=stamp --sandbox_debug \
+            --verbose_failures --debug_make_verbosity=I $BAZEL_LTO $FLAGS \
+            //projects/s5e8845/lkmtest:lkmtest
           cp -L bazel-bin/projects/s5e8845/lkmtest/lkmtest.ko "$GITHUB_WORKSPACE/lkmtest.ko"
           echo "built lkmtest.ko: $(stat -c %s "$GITHUB_WORKSPACE/lkmtest.ko") bytes"
 
