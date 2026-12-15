@@ -16,8 +16,9 @@ name: Build A556B LKM-test kernel
 #
 # Flash the AnyKernel3 zip as usual; vendor_boot, init_boot, vendor_dlkm and dtbo stay stock.
 #
-# runner=github-large: the organization's larger GitHub-hosted runner, billed per minute and
-# only available while the repository belongs to an organization on GitHub Team (see a556b.yml).
+# runner=github-large: one of the organization's larger GitHub-hosted runners, sized by
+# large_size and billed per minute; only available while the repository belongs to an
+# organization on GitHub Team (see a556b.yml).
 
 permissions:
   contents: read
@@ -37,6 +38,12 @@ on:
         type: choice
         options: [local, github, github-large]
         default: local
+      large_size:
+        description: Larger runner for runner=github-large, billed per minute (8-core $0.022, 16-core $0.042, 32-core $0.082, 64-core $0.162, 96-core $0.252)
+        required: true
+        type: choice
+        options: [8-core, 16-core, 32-core, 64-core, 96-core]
+        default: 16-core
       lto:
         description: LTO (default = Samsung's LTO_NONE)
         required: true
@@ -66,14 +73,14 @@ env:
 
 jobs:
   build:
-    name: SM-A556B LKM-test ${{ inputs.source_ref }} on ${{ inputs.runner }}
+    name: SM-A556B LKM-test ${{ inputs.source_ref }} on ${{ inputs.runner == 'github-large' && format('kernel-{0}', inputs.large_size) || inputs.runner }}
     # github-large only targets the larger runner when an organization owns the repository; on a
     # personal account it falls back to ubuntu-latest so the first step can stop with an
     # explanation, instead of the job waiting a day for a runner that cannot exist.
     runs-on: >-
       ${{ inputs.runner == 'local' && fromJSON('["self-hosted", "droidspaces"]')
       || inputs.runner == 'github-large' && github.event.repository.owner.type == 'Organization'
-      && (vars.LARGE_RUNNER || 'kernel-large')
+      && format('kernel-{0}', inputs.large_size)
       || 'ubuntu-latest' }}
     # the larger runner bills per minute, so a hung job there is cut off after two hours
     timeout-minutes: ${{ inputs.runner == 'github-large' && 120 || 300 }}
@@ -233,7 +240,7 @@ jobs:
           {
             echo "## ${FILE_NAME:-LKM-test build}"
             echo "- source: ${SOURCE_TAG:-?} (\`${SOURCE_SHA:-?}\`) of allmycodeisfromllm/A556B-source @ \`${{ inputs.source_ref }}\`"
-            echo "- runner: ${{ inputs.runner }}, LTO: ${{ inputs.lto }}"
+            echo "- runner: ${{ inputs.runner == 'github-large' && format('kernel-{0}', inputs.large_size) || inputs.runner }}, LTO: ${{ inputs.lto }}"
             echo "- KernelSU: NOT built in (KSU-less base for the LKM experiment)"
             if [ -f AnyKernel3/Image ]; then echo "- Image: $(stat -c %s AnyKernel3/Image) bytes"; else echo "- Image: missing"; fi
             echo "- lkmtest.ko in-run build: ${{ steps.lkmtest.outcome }}"

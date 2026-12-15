@@ -4,11 +4,11 @@ name: Build A556B kernel
 # (KernelSU-Next + SUSFS + NoMount + BBG + Droidspaces + the rest) with Samsung's
 # Kleaf/Bazel setup for s5e8845. Runs on GitHub's hosted runners or, with
 # runner=local, on the self-hosted runner in the Droidspaces arch container.
-# runner=github-large picks the organization's larger GitHub-hosted runner instead: more
-# cores, but billed per minute even for this public repo (the standard runner is free), and
-# it only exists while the repository belongs to an organization on GitHub Team or
-# Enterprise Cloud. The runner's name comes from the LARGE_RUNNER variable (repository or
-# organization), default "kernel-large".
+# runner=github-large picks one of the organization's larger GitHub-hosted runners instead,
+# kernel-<large_size> (8 to 96 cores, at most one machine each): Kleaf runs make with
+# -j$(nproc), so the build uses every core it gets, but these bill per minute even for this
+# public repo (the standard runner is free), and they only exist while the repository
+# belongs to an organization on GitHub Team or Enterprise Cloud.
 #
 # Upstream's own workflows (main.yml, kernel-samsung.yml, build.yml) and actions are
 # left untouched so `git merge upstream/main` stays conflict-free; everything of
@@ -36,6 +36,12 @@ on:
         type: choice
         options: [github, github-large, local]
         default: github
+      large_size:
+        description: Larger runner for runner=github-large, billed per minute (8-core $0.022, 16-core $0.042, 32-core $0.082, 64-core $0.162, 96-core $0.252)
+        required: true
+        type: choice
+        options: [8-core, 16-core, 32-core, 64-core, 96-core]
+        default: 16-core
       release_type:
         description: Keep the zip as a workflow artifact only, or also publish a GitHub release
         required: true
@@ -123,14 +129,14 @@ env:
 
 jobs:
   build:
-    name: SM-A556B ${{ inputs.source_ref }} on ${{ inputs.runner }}
+    name: SM-A556B ${{ inputs.source_ref }} on ${{ inputs.runner == 'github-large' && format('kernel-{0}', inputs.large_size) || inputs.runner }}
     # github-large only targets the larger runner when an organization owns the repository; on a
     # personal account it falls back to ubuntu-latest so the first step can stop with an
     # explanation, instead of the job waiting a day for a runner that cannot exist.
     runs-on: >-
       ${{ inputs.runner == 'local' && fromJSON('["self-hosted", "droidspaces"]')
       || inputs.runner == 'github-large' && github.event.repository.owner.type == 'Organization'
-      && (vars.LARGE_RUNNER || 'kernel-large')
+      && format('kernel-{0}', inputs.large_size)
       || 'ubuntu-latest' }}
     # the larger runner bills per minute, so a hung job there is cut off after two hours
     timeout-minutes: ${{ inputs.runner == 'github-large' && 120 || 300 }}
@@ -336,7 +342,7 @@ jobs:
           {
             echo "## ${FILE_NAME:-build}"
             echo "- source: ${SOURCE_TAG:-?} (\`${SOURCE_SHA:-?}\`) of allmycodeisfromllm/A556B-source @ \`${{ inputs.source_ref }}\`"
-            echo "- runner: ${{ inputs.runner }}, LTO: ${{ inputs.lto }}"
+            echo "- runner: ${{ inputs.runner == 'github-large' && format('kernel-{0}', inputs.large_size) || inputs.runner }}, LTO: ${{ inputs.lto }}"
             if [ -d "$CONFIG/kernel/KernelSU-Next" ]; then
               echo "- KernelSU-Next: $(git -C "$CONFIG/kernel/KernelSU-Next" rev-parse HEAD) (${KSU_GIT_TAG:-} / ${KSU_VERSION:-})"
             fi
