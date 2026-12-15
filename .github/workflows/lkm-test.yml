@@ -19,10 +19,14 @@ name: Build A556B LKM-test kernel
 # runner=github-large: one of the organization's larger GitHub-hosted runners, sized by
 # large_size and billed per minute; only available while the repository belongs to an
 # organization on GitHub Team (see a556b.yml).
+#
+# The Kleaf toolchain comes from the same Actions cache entry as a556b.yml, and as there
+# only the toolchain-cache job may write it; the build job can only read it.
 
 permissions:
   contents: read
-  actions: write
+
+cache-mode: read
 
 on:
   workflow_dispatch:
@@ -72,8 +76,33 @@ env:
   LOCAL_BAZEL_FLAGS: --config=local --make_jobs=6
 
 jobs:
+  # The one job that may write the Actions cache (see a556b.yml, which has the same job).
+  toolchain-cache:
+    name: Kleaf toolchain cache
+    if: inputs.runner != 'local'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    cache-mode: write
+    steps:
+      - name: Checkout builder
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Workspace paths
+        run: echo "CONFIG=$GITHUB_WORKSPACE/a556b" >> "$GITHUB_ENV"
+
+      - name: Kleaf toolchain into the Actions cache
+        uses: ./.github/actions/a556b/toolchain
+        with:
+          cache: fill
+
   build:
     name: SM-A556B LKM-test ${{ inputs.source_ref }} on ${{ inputs.runner == 'github-large' && format('kernel-{0}', inputs.large_size) || inputs.runner }}
+    needs: toolchain-cache
+    # Also when toolchain-cache was skipped (runner=local) or failed: the toolchain step then
+    # downloads from googlesource, as before. Cache access is the workflow's read-only default.
+    if: ${{ !cancelled() }}
     # github-large only targets the larger runner when an organization owns the repository; on a
     # personal account it falls back to ubuntu-latest so the first step can stop with an
     # explanation, instead of the job waiting a day for a runner that cannot exist.
@@ -142,7 +171,12 @@ jobs:
           ref: ${{ inputs.source_ref }}
 
       - name: Kleaf toolchain
+        id: toolchain
+        # bounded so a stalled transfer cannot run up larger-runner minutes (a download takes ~7)
+        timeout-minutes: 30
         uses: ./.github/actions/a556b/toolchain
+        with:
+          cache: ${{ inputs.runner == 'local' && 'none' || 'restore' }}
 
       - name: Path variables
         uses: ./.github/actions/a556b/env-variables
@@ -241,6 +275,7 @@ jobs:
             echo "## ${FILE_NAME:-LKM-test build}"
             echo "- source: ${SOURCE_TAG:-?} (\`${SOURCE_SHA:-?}\`) of allmycodeisfromllm/A556B-source @ \`${{ inputs.source_ref }}\`"
             echo "- runner: ${{ inputs.runner == 'github-large' && format('kernel-{0}', inputs.large_size) || inputs.runner }}, LTO: ${{ inputs.lto }}"
+            echo "- Kleaf toolchain: ${{ steps.toolchain.outputs.source || 'not installed' }}"
             echo "- KernelSU: NOT built in (KSU-less base for the LKM experiment)"
             if [ -f AnyKernel3/Image ]; then echo "- Image: $(stat -c %s AnyKernel3/Image) bytes"; else echo "- Image: missing"; fi
             echo "- lkmtest.ko in-run build: ${{ steps.lkmtest.outcome }}"

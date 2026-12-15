@@ -3,27 +3,112 @@ description: >
   Fetch the AOSP Kleaf build system and prebuilt toolchain the Samsung drop expects
   (build/, external/, prebuilts/, tools/) into the workspace from android.googlesource.com,
   pinned by toolchain/manifest.tsv. On a persistent workspace the download is skipped when
-  the same manifest is already installed.
+  the same manifest is already installed. On GitHub-hosted runners the toolchain can come
+  from the repository's Actions cache instead (input cache).
 inputs:
+  cache:
+    description: >
+      none: no Actions cache (the self-hosted runner keeps the toolchain on disk).
+      restore: take the toolchain from the Actions cache when it holds this manifest, else
+      download it; never writes the cache. fill: make sure the Actions cache holds it, by
+      looking it up and, only on a miss, downloading, checking and saving it. fill is for
+      the toolchain-cache job alone, the one job allowed to write the cache, and skips the
+      kernel-source check because that job has no kernel source. Both cache modes are
+      ignored on self-hosted runners.
+    required: false
+    default: none
   samsung_prebuilts_url:
     description: >
       Optional URL of a tar.xz with the drop's prebuilts/boot-artifacts and prebuilts/platform
       (only the _dist packaging targets need them; the kernel_build target does not).
     required: false
     default: ''
+outputs:
+  source:
+    description: >
+      Where the toolchain came from: actions-cache, disk (already installed), googlesource,
+      or cached (fill found the entry already in the Actions cache and did nothing).
+    value: ${{ steps.fetch.outputs.source }}
 
 runs:
   using: composite
   steps:
-    - name: Fetch pinned Kleaf projects
+    - name: Actions cache key
+      id: key
+      if: inputs.cache != 'none' && runner.environment == 'github-hosted'
       shell: bash
+      env:
+        MODE: ${{ inputs.cache }}
+      run: |
+        set -euo pipefail
+        case "$MODE" in
+          restore|fill) ;;
+          *) echo "::error::input cache must be none, restore or fill, not '$MODE'"; exit 1 ;;
+        esac
+        MANIFEST="$GITHUB_WORKSPACE/toolchain/manifest.tsv"
+        REL=${CONFIG#"$GITHUB_WORKSPACE"/}
+        if [ "$REL" = "$CONFIG" ]; then
+          echo "::error::CONFIG ($CONFIG) must be inside the workspace"; exit 1
+        fi
+        # Cached: the manifest's top-level destinations plus tools/ (the tools/bazel link), as
+        # paths relative to the workspace. actions/cache hashes this exact list into the entry's
+        # version, so every job computes it the same way, here. The stamp is not cached: the
+        # fetch step writes it only after a complete restore.
+        PATHS=$({ grep -v '^#' "$MANIFEST" | grep -v '^[[:space:]]*$' | cut -f1 | cut -d/ -f1; echo tools; } \
+          | LC_ALL=C sort -u | sed "s|^|$REL/|")
+        # A new manifest or a change to this action (which decides the tree's layout) gives a
+        # new key, so an old toolchain is never restored for them. Bump v1 to drop an entry.
+        HASH=$(cat "$MANIFEST" "$GITHUB_ACTION_PATH/action.yml" | sha256sum | cut -c1-64)
+        KEY="kleaf-toolchain-v1-$RUNNER_OS-$RUNNER_ARCH-$HASH"
+        printf 'key: %s\npaths:\n%s\n' "$KEY" "$PATHS"
+        { echo "key=$KEY"; echo "paths<<EOF_PATHS"; echo "$PATHS"; echo "EOF_PATHS"; } >> "$GITHUB_OUTPUT"
+
+    - name: Look up the Actions cache
+      id: restore
+      if: steps.key.outputs.key != ''
+      # A failed or stalled download only logs a warning and counts as a miss: the fetch step
+      # then downloads from googlesource. Read-only: saving is a separate step (fill only).
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      env:
+        # per 128 MiB segment: give up on a stalled segment after 3 minutes instead of 10
+        SEGMENT_DOWNLOAD_TIMEOUT_MINS: '3'
+      with:
+        key: ${{ steps.key.outputs.key }}
+        path: ${{ steps.key.outputs.paths }}
+        lookup-only: ${{ inputs.cache == 'fill' }}
+
+    - name: Fetch pinned Kleaf projects
+      id: fetch
+      shell: bash
+      env:
+        MODE: ${{ inputs.cache }}
+        CACHE_HIT: ${{ steps.restore.outputs.cache-hit }}
       run: |
         set -euo pipefail
         MANIFEST="$GITHUB_WORKSPACE/toolchain/manifest.tsv"
         STAMP="$CONFIG/.toolchain-stamp"
         WANT=$(sha256sum "$MANIFEST" | cut -c1-64)
+        mkdir -p "$CONFIG"
+        RESTORED=""
+        if [ "$CACHE_HIT" = true ]; then
+          if [ "$MODE" = fill ]; then
+            echo "the Actions cache already holds the toolchain for manifest $WANT"
+            echo "source=cached" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The entry's key contains this manifest, and cache-hit is only true after the whole
+          # archive was extracted, so the restored tree is the one the manifest pins.
+          echo "$WANT" > "$STAMP"
+          RESTORED=1
+        fi
         if [ -f "$STAMP" ] && [ "$(cat "$STAMP")" = "$WANT" ] && [ -x "$CONFIG/tools/bazel" ]; then
-          echo "toolchain already installed for manifest $WANT"
+          if [ -n "$RESTORED" ]; then
+            echo "toolchain restored from the Actions cache for manifest $WANT"
+            echo "source=actions-cache" >> "$GITHUB_OUTPUT"
+          else
+            echo "toolchain already installed for manifest $WANT"
+            echo "source=disk" >> "$GITHUB_OUTPUT"
+          fi
           exit 0
         fi
         rm -f "$STAMP"
@@ -49,18 +134,16 @@ runs:
         mkdir -p tools
         ln -sfn ../build/kernel/kleaf/bazel.sh tools/bazel
         echo "$WANT" > "$STAMP"
+        echo "source=googlesource" >> "$GITHUB_OUTPUT"
 
     - name: Verify the toolchain matches the source tree
+      if: steps.fetch.outputs.source != 'cached'
       shell: bash
+      env:
+        MODE: ${{ inputs.cache }}
       run: |
         set -euo pipefail
         cd "$CONFIG"
-        CLANG_VERSION=$(sed -n 's/^CLANG_VERSION=//p' kernel/build.config.constants)
-        test -n "$CLANG_VERSION"
-        if [ ! -x "prebuilts/clang/host/linux-x86/clang-${CLANG_VERSION}/bin/clang" ]; then
-          echo "::error::the source tree wants clang-${CLANG_VERSION} but the toolchain manifest does not provide it; update toolchain/manifest.tsv"
-          exit 1
-        fi
         test -x tools/bazel
         test -x prebuilts/bazel/linux-x86_64/bazel
         test -x prebuilts/build-tools/path/linux-x86/python3
@@ -69,9 +152,29 @@ runs:
         test -d prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8/sysroot
         test -d prebuilts/ndk-r23/toolchains/llvm/prebuilt/linux-x86_64/sysroot
         test -f build/kernel/kleaf/bazel.py
-        test -f WORKSPACE
-        echo "clang-${CLANG_VERSION}: $(prebuilts/clang/host/linux-x86/clang-${CLANG_VERSION}/bin/clang --version | head -n1)"
+        if [ "$MODE" = fill ]; then
+          # the toolchain-cache job has no kernel source; the build job checks the clang version
+          ls -d prebuilts/clang/host/linux-x86/clang-r*
+        else
+          CLANG_VERSION=$(sed -n 's/^CLANG_VERSION=//p' kernel/build.config.constants)
+          test -n "$CLANG_VERSION"
+          if [ ! -x "prebuilts/clang/host/linux-x86/clang-${CLANG_VERSION}/bin/clang" ]; then
+            echo "::error::the source tree wants clang-${CLANG_VERSION} but the toolchain manifest does not provide it; update toolchain/manifest.tsv"
+            exit 1
+          fi
+          test -f WORKSPACE
+          echo "clang-${CLANG_VERSION}: $(prebuilts/clang/host/linux-x86/clang-${CLANG_VERSION}/bin/clang --version | head -n1)"
+        fi
         du -sh prebuilts build external tools 2>/dev/null || true
+        df -h . | tail -n1
+
+    - name: Save the toolchain to the Actions cache
+      # fill only, and only after a fresh download passed the checks above
+      if: inputs.cache == 'fill' && steps.key.outputs.key != '' && steps.fetch.outputs.source == 'googlesource'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: ${{ steps.key.outputs.key }}
+        path: ${{ steps.key.outputs.paths }}
 
     - name: Samsung prebuilts (optional, packaging targets only)
       if: inputs.samsung_prebuilts_url != ''

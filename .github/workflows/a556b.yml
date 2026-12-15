@@ -17,10 +17,18 @@ name: Build A556B kernel
 # Flash the AnyKernel3 zip from the run's artifacts (or the release) with the
 # KernelSU-Next manager or a custom recovery; vendor_boot, init_boot, vendor_dlkm
 # and dtbo stay stock.
+#
+# On GitHub-hosted runners the Kleaf toolchain (1.7 GB compressed) comes from the
+# repository's Actions cache instead of a 7-minute googlesource download. The build job
+# pipes third-party scripts into bash (KernelSU-Next, SUSFS, NoMount, BBG), so it may only
+# read the cache: only the toolchain-cache job, which runs nothing but GitHub's checkout and
+# cache actions and the pinned download, can write it. Likewise every job only reads the
+# repository except the release job.
 
 permissions:
-  contents: write
-  actions: write
+  contents: read
+
+cache-mode: read
 
 on:
   workflow_dispatch:
@@ -128,8 +136,35 @@ env:
   LOCAL_BAZEL_FLAGS: --config=local --make_jobs=6
 
 jobs:
+  # The one job that may write the Actions cache. On a hit it only looks the entry up (under a
+  # minute); on a miss it downloads, checks and saves the toolchain (about 8 minutes) on the
+  # free standard runner, so a paid larger runner never waits on googlesource.
+  toolchain-cache:
+    name: Kleaf toolchain cache
+    if: inputs.runner != 'local'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    cache-mode: write
+    steps:
+      - name: Checkout builder
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Workspace paths
+        run: echo "CONFIG=$GITHUB_WORKSPACE/a556b" >> "$GITHUB_ENV"
+
+      - name: Kleaf toolchain into the Actions cache
+        uses: ./.github/actions/a556b/toolchain
+        with:
+          cache: fill
+
   build:
     name: SM-A556B ${{ inputs.source_ref }} on ${{ inputs.runner == 'github-large' && format('kernel-{0}', inputs.large_size) || inputs.runner }}
+    needs: toolchain-cache
+    # Also when toolchain-cache was skipped (runner=local) or failed: the toolchain step then
+    # downloads from googlesource, as before. Cache access is the workflow's read-only default.
+    if: ${{ !cancelled() }}
     # github-large only targets the larger runner when an organization owns the repository; on a
     # personal account it falls back to ubuntu-latest so the first step can stop with an
     # explanation, instead of the job waiting a day for a runner that cannot exist.
@@ -200,7 +235,12 @@ jobs:
           ref: ${{ inputs.source_ref }}
 
       - name: Kleaf toolchain
+        id: toolchain
+        # bounded so a stalled transfer cannot run up larger-runner minutes (a download takes ~7)
+        timeout-minutes: 30
         uses: ./.github/actions/a556b/toolchain
+        with:
+          cache: ${{ inputs.runner == 'local' && 'none' || 'restore' }}
 
       - name: Path variables
         uses: ./.github/actions/a556b/env-variables
@@ -343,6 +383,7 @@ jobs:
             echo "## ${FILE_NAME:-build}"
             echo "- source: ${SOURCE_TAG:-?} (\`${SOURCE_SHA:-?}\`) of allmycodeisfromllm/A556B-source @ \`${{ inputs.source_ref }}\`"
             echo "- runner: ${{ inputs.runner == 'github-large' && format('kernel-{0}', inputs.large_size) || inputs.runner }}, LTO: ${{ inputs.lto }}"
+            echo "- Kleaf toolchain: ${{ steps.toolchain.outputs.source || 'not installed' }}"
             if [ -d "$CONFIG/kernel/KernelSU-Next" ]; then
               echo "- KernelSU-Next: $(git -C "$CONFIG/kernel/KernelSU-Next" rev-parse HEAD) (${KSU_GIT_TAG:-} / ${KSU_VERSION:-})"
             fi
@@ -356,8 +397,12 @@ jobs:
 
   release:
     runs-on: ubuntu-latest
-    if: inputs.release_type != 'Actions'
+    # The explicit result check matters: with runner=local the build's own dependency
+    # (toolchain-cache) is skipped, and the implicit success() would skip the release too.
+    if: ${{ !cancelled() && needs.build.result == 'success' && inputs.release_type != 'Actions' }}
     needs: build
+    permissions:
+      contents: write
     env:
       GH_TOKEN: ${{ github.token }}
     steps:

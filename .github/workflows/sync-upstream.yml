@@ -23,6 +23,10 @@ on:
 permissions:
   contents: write
 
+# Never touches the Actions cache, so it gets no cache access: only a556b.yml's and
+# lkm-test.yml's toolchain-cache jobs may write the Kleaf toolchain entry.
+cache-mode: none
+
 concurrency:
   group: ${{ github.workflow }}
 
