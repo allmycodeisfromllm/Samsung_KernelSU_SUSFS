@@ -23,10 +23,14 @@ Branches: `main` mirrors upstream, `a556b` is ours. Upstream's `main.yml` (the 6
 is disabled in this fork. Keep it disabled: its jobs set no `cache-mode`, so they could write the
 Kleaf toolchain entry in the Actions cache, which only the `toolchain-cache` jobs are meant to fill.
 A workflow that a sync merges in from upstream has the same access unless it sets `cache-mode`.
-Flash the `*-AnyKernel3.zip` artifact (the artifact is the zip itself) with the KernelSU-Next
-manager, Kernel Flasher or a custom recovery. Our AnyKernel3 writes the kernel into `boot_a` only and
-stops on any other device or slot; `vbmeta`, `init_boot`, `vendor_boot`, `vendor_dlkm` and `dtbo`
-stay stock. Droidspaces works without
+Flash the `*-AnyKernel3.zip` artifact with the KernelSU-Next manager, Kernel Flasher or a custom
+recovery. The artifact is the zip itself: take it from the run page or the release, or with
+`gh api repos/allmycodeisfromllm/Samsung_KernelSU_SUSFS/actions/artifacts/<id>/zip > <name>`
+(`gh run download` unpacks every artifact, cli/cli#13012, so it gives you the zip's contents).
+Our AnyKernel3 writes the kernel into `boot_a` only and stops unless the phone reports the A55
+codename `a55x` and slot `_a` (or no slot at all, since `boot_a` is the only target). Every Galaxy A55
+model reports `a55x`, so the zip cannot tell an SM-A556B from other A55 models. `vbmeta`,
+`init_boot`, `vendor_boot`, `vendor_dlkm` and `dtbo` stay stock. Droidspaces works without
 PID/CPU limits (those options would change the stock-module ABI), and SUSFS'
 "hide sus mounts for all processes" must stay off for containers to boot.
 

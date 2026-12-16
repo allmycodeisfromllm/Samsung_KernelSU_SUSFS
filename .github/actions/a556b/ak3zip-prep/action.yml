@@ -58,8 +58,13 @@ runs:
       run: |
         set -euo pipefail
         : "${FILE_NAME:?set by the artifact name step}" "${SOURCE_SHA:?set by the source step}"
-        # The zip prints its version file while flashing: add the exact source commit there, the
-        # way A137F's builds do (Tag: for a tagged commit, Commit: otherwise).
+        # The zip prints its version file while flashing. Its first line names the firmware the
+        # AnyKernel3 was set up for, "(A556BXXSABYI1)": a build of a firmware tag names that tag
+        # there instead. Then add the exact source commit, the way A137F's builds do (Tag: for a
+        # tagged commit, Commit: otherwise).
+        if [[ "${SOURCE_TAG:-}" =~ ^A556B[0-9A-Z]+$ ]]; then
+          sed -i "1s/(A556B[0-9A-Z]*)/($SOURCE_TAG)/" "$ANYKERNEL3/version"
+        fi
         if [ "${SOURCE_TAG:-}" = "g${SOURCE_SHA:0:12}" ] || [ -z "${SOURCE_TAG:-}" ]; then
           echo "Commit: ${SOURCE_SHA:0:12}" >> "$ANYKERNEL3/version"
         else

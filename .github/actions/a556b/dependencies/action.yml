@@ -22,7 +22,8 @@ runs:
         git clone -q --depth 1 https://github.com/WildKernels/kernel_patches.git
         # Our AnyKernel3 for the A55 instead of WildKernels' generic gki-2.0 template: it always
         # writes the kernel into boot_a and nothing else (no slot switching, vbmeta, init_boot or
-        # vendor_boot), aborts on any other device or slot, and its pack.sh builds the zip.
+        # vendor_boot), aborts unless the phone reports the A55 codename a55x and slot _a (or no
+        # slot), and its pack.sh builds the zip.
         git clone -q --depth 1 -b a556b https://github.com/allmycodeisfromllm/AK3-osm0sis.git AnyKernel3
         echo "kernel_patches: $(git -C kernel_patches rev-parse --short HEAD)"
         echo "AnyKernel3:     $(git -C AnyKernel3 rev-parse --short HEAD) (AK3-osm0sis a556b)"

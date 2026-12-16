@@ -264,9 +264,12 @@ jobs:
           fi
 
       # the flashable zip itself; with archive false the artifact is named after the file
+      # (name only feeds the action's log)
       - name: Upload AnyKernel3 zip
+        id: ak3_upload
         uses: actions/upload-artifact@v7
         with:
+          name: ${{ steps.ak3.outputs.name }}
           path: ${{ steps.ak3.outputs.zip }}
           archive: false
           if-no-files-found: error
@@ -553,7 +556,7 @@ jobs:
             [ -d AnyKernel3/.git ] && echo "- AnyKernel3: allmycodeisfromllm/AK3-osm0sis a556b @ $(git -C AnyKernel3 rev-parse HEAD)"
             if [ -f AnyKernel3/Image ]; then echo "- Image: $(stat -c %s AnyKernel3/Image) bytes"; else echo "- Image: missing"; fi
             if [ -n "${AK3_ZIP:-}" ] && [ -f "$AK3_ZIP" ]; then
-              echo "- zip: ${AK3_ZIP##*/}, $(stat -c %s "$AK3_ZIP") bytes, sha256 \`$(sha256sum "$AK3_ZIP" | cut -d' ' -f1)\`"
+              echo "- zip: ${AK3_ZIP##*/}, $(stat -c %s "$AK3_ZIP") bytes, sha256 \`$(sha256sum "$AK3_ZIP" | cut -d' ' -f1)\`, artifact: ${AK3_ARTIFACT_URL:-not uploaded}"
             fi
             echo "- lkmtest.ko in-run build: ${{ steps.lkmtest.outcome }}"
             echo "- kernelsu.ko from source (KernelSU-Next ${{ steps.ksun_ko.outputs.ksun_short || '?' }}, version ${{ steps.ksun_ko.outputs.ksun_version || '?' }}): ${{ steps.ksun_ko.outcome }}"
@@ -566,3 +569,5 @@ jobs:
               printf '```\n</details>\n'
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          AK3_ARTIFACT_URL: ${{ steps.ak3_upload.outputs.artifact-url }}

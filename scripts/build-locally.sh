@@ -49,7 +49,8 @@ step "WildKernels kernel_patches and our AnyKernel3"
 cd "$WS"
 rm -rf kernel_patches AnyKernel3
 git clone -q --depth 1 https://github.com/WildKernels/kernel_patches.git
-# the A55's own AnyKernel3: boot_a only, aborts on any other device or slot; pack.sh builds the zip
+# the A55's own AnyKernel3: boot_a only, aborts unless the phone reports the a55x codename and slot _a
+# (or no slot); pack.sh builds the zip
 git clone -q --depth 1 -b a556b https://github.com/allmycodeisfromllm/AK3-osm0sis.git AnyKernel3
 echo "AnyKernel3: $(git -C AnyKernel3 rev-parse --short HEAD) (AK3-osm0sis a556b)"
 
@@ -315,8 +316,12 @@ NAME="SM-A556B-${SOURCE_TAG}"
 [ "$UNICODEFIX" = true ] && NAME="$NAME-UF"
 case "$LTO" in thin|full) NAME="$NAME-LTO_$LTO";; esac
 mkdir -p "$OUT"
-# the source commit on the version text the zip prints while flashing, then the AnyKernel3's own
-# pack.sh (arm64 + Linux 6.1 check, fixed file list)
+# the version text the zip prints while flashing: a firmware tag replaces the firmware on its first
+# line, then the source commit is added; then the AnyKernel3's own pack.sh (arm64 + Linux 6.1 check,
+# fixed file list)
+if [[ "$SOURCE_TAG" =~ ^A556B[0-9A-Z]+$ ]]; then
+  sed -i "1s/(A556B[0-9A-Z]*)/($SOURCE_TAG)/" "$ANYKERNEL3/version"
+fi
 if [ "$SOURCE_TAG" = "g${SOURCE_SHA:0:12}" ]; then
   echo "Commit: ${SOURCE_SHA:0:12}" >> "$ANYKERNEL3/version"
 else

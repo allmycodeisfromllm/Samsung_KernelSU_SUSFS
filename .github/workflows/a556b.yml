@@ -17,8 +17,9 @@ name: Build A556B kernel
 # Flash the AnyKernel3 zip from the run's artifacts (or the release) with the
 # KernelSU-Next manager, Kernel Flasher or a custom recovery. It is packed with our own
 # AnyKernel3 for the A55 (allmycodeisfromllm/AK3-osm0sis, branch a556b): it writes the
-# kernel into boot_a only and stops on any other device or slot; vbmeta, init_boot,
-# vendor_boot, vendor_dlkm and dtbo stay stock. The artifact is the zip itself.
+# kernel into boot_a only and stops unless the phone reports the A55 codename a55x and
+# slot _a (or no slot); vbmeta, init_boot, vendor_boot, vendor_dlkm and dtbo stay stock.
+# The artifact is the zip itself (gh run download would unpack it, see the README).
 #
 # On GitHub-hosted runners the Kleaf toolchain (1.7 GB compressed) comes from the
 # repository's Actions cache instead of a 7-minute googlesource download. The build job
@@ -345,10 +346,12 @@ jobs:
         uses: ./.github/actions/a556b/ak3zip-prep
 
       # The flashable zip itself, not a zip around it: with archive false the artifact is
-      # named after the file, <FILE_NAME>-AnyKernel3.zip.
+      # named after the file, <FILE_NAME>-AnyKernel3.zip (name only feeds the action's log).
       - name: Upload AnyKernel3 zip
+        id: ak3_upload
         uses: actions/upload-artifact@v7
         with:
+          name: ${{ steps.ak3.outputs.name }}
           path: ${{ steps.ak3.outputs.zip }}
           archive: false
           if-no-files-found: error
@@ -404,10 +407,12 @@ jobs:
             [ -d AnyKernel3/.git ] && echo "- AnyKernel3: allmycodeisfromllm/AK3-osm0sis a556b @ $(git -C AnyKernel3 rev-parse HEAD)"
             if [ -f AnyKernel3/Image ]; then echo "- Image: $(stat -c %s AnyKernel3/Image) bytes"; else echo "- Image: missing"; fi
             if [ -n "${AK3_ZIP:-}" ] && [ -f "$AK3_ZIP" ]; then
-              echo "- zip: ${AK3_ZIP##*/}, $(stat -c %s "$AK3_ZIP") bytes, sha256 \`$(sha256sum "$AK3_ZIP" | cut -d' ' -f1)\`"
+              echo "- zip: ${AK3_ZIP##*/}, $(stat -c %s "$AK3_ZIP") bytes, sha256 \`$(sha256sum "$AK3_ZIP" | cut -d' ' -f1)\`, artifact: ${AK3_ARTIFACT_URL:-not uploaded}"
             fi
             if [ -f patch-rejects/index.txt ]; then echo "- rejected hunks:"; sed 's/^/  - /' patch-rejects/index.txt; fi
           } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          AK3_ARTIFACT_URL: ${{ steps.ak3_upload.outputs.artifact-url }}
 
   release:
     runs-on: ubuntu-latest
@@ -459,7 +464,7 @@ jobs:
           {
             echo "SM-A556B (Galaxy A55 5G) kernel built from allmycodeisfromllm/A556B-source @ \`${{ inputs.source_ref }}\`."
             echo
-            echo "Flash the AnyKernel3 zip with the KernelSU-Next manager, Kernel Flasher or a custom recovery. It writes the kernel into boot_a (slot A) only and stops on any other device or slot; vbmeta, init_boot, vendor_boot, vendor_dlkm and dtbo stay stock."
+            echo "Flash the AnyKernel3 zip with the KernelSU-Next manager, Kernel Flasher or a custom recovery. Built for the SM-A556B: the zip writes the kernel into boot_a (slot A) only and stops unless the phone reports the Galaxy A55 codename a55x and slot A. Other A55 models report the same codename, so check your model first. vbmeta, init_boot, vendor_boot, vendor_dlkm and dtbo stay stock."
             echo
             echo "Features:"
             [ "${{ inputs.ksun }}" = true ] && echo "- KernelSU-Next (pershoot dev-susfs) - https://github.com/KernelSU-Next/KernelSU-Next"
