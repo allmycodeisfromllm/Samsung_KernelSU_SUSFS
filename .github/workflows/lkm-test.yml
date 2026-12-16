@@ -14,6 +14,12 @@ name: Build A556B LKM-test kernel
 # headers, so lkm-test/BUILD.bazel depends on ACK's //kernel:all_headers_aarch64 itself; if
 # the module still fails, the kernel artifacts above are unaffected.
 #
+# Also best-effort: KernelSU-Next's kernelsu.ko built from source (ksun_ref, by default the
+# commit of the installed official manager) against this exact kernel, the fallback if the
+# official prebuilt module (built by KernelSU-Next's CI against Google's generic android14-6.1
+# tree) does not fit Samsung's. Then upstream's own kernel/tools/check_symbol.c checks both
+# modules against this kernel's vmlinux: a first LKM gate (symbols only), without flashing.
+#
 # Flash the AnyKernel3 zip as usual; vendor_boot, init_boot, vendor_dlkm and dtbo stay stock.
 #
 # runner=github-large: one of the organization's larger GitHub-hosted runners, sized by
@@ -63,6 +69,16 @@ on:
         description: local runner only, throw away the Bazel output of the previous build first
         type: boolean
         default: false
+      ksun_ref:
+        description: KernelSU-Next/KernelSU-Next commit to build kernelsu.ko from (default = the installed official manager, v3.4.2-132-g8c63b58a, UAPI 6)
+        required: true
+        type: string
+        default: 8c63b58a59529f922d9f8033760772dfd9a8438a
+      ksun_ci_run:
+        description: KernelSU-Next "Build Manager CI" run whose official aarch64-android14-6.1-ksu-lkm is symbol-checked too (empty = skip)
+        required: false
+        type: string
+        default: "42506560315"
 
 concurrency:
   group: ${{ github.workflow }}-${{ inputs.runner }}
@@ -269,6 +285,224 @@ jobs:
           path: ./lkmtest.ko
           if-no-files-found: error
 
+      # ---- best-effort: KernelSU-Next's kernelsu.ko built from source against THIS kernel ----
+      # Built the way upstream builds it (kernel/Makefile, .github/workflows/ddk-lkm-ksu.yml):
+      # CONFIG_KSU=m against a prepared tree whose modpost skips export checks, so __versions
+      # stays empty and nothing fails on the symbols vmlinux does not export; ksuinit binds every
+      # undefined symbol from /proc/kallsyms at boot instead. The tree is prepared with plain make
+      # from the .config Kleaf just built, with the same clang and KCFLAGS. Runs after every Bazel
+      # step on purpose: it patches scripts/mod/modpost.c in the source (and puts it back).
+      - name: Build kernelsu.ko from source (best-effort)
+        id: ksun_ko
+        continue-on-error: true
+        env:
+          KSUN_REF: ${{ inputs.ksun_ref }}
+        run: |
+          set -euo pipefail
+          KSUN="$GITHUB_WORKSPACE/ksun"
+          KO_KDIR="$GITHUB_WORKSPACE/ksun-kdir"
+          OUT="$GITHUB_WORKSPACE/ksun-out"
+          rm -rf "$KSUN" "$KO_KDIR" "$OUT"
+          mkdir -p "$KO_KDIR" "$OUT"
+
+          # Full history: kernel/Kbuild sets the version to 30000 + `git rev-list --count HEAD`,
+          # and the manager rejects the fallback version 1 a tarball would get.
+          git clone --quiet https://github.com/KernelSU-Next/KernelSU-Next.git "$KSUN"
+          git -C "$KSUN" -c advice.detachedHead=false checkout --quiet "$KSUN_REF"
+          KSUN_SHA=$(git -C "$KSUN" rev-parse HEAD)
+          KSUN_VERSION=$((30000 + $(git -C "$KSUN" rev-list --count HEAD)))
+          echo "KernelSU-Next $KSUN_SHA ($(git -C "$KSUN" describe --tags 2>/dev/null || echo untagged)), version $KSUN_VERSION"
+          {
+            echo "ksun_sha=$KSUN_SHA"
+            echo "ksun_short=${KSUN_SHA:0:8}"
+            echo "ksun_version=$KSUN_VERSION"
+          } >> "$GITHUB_OUTPUT"
+          # upstream adds the checkout to safe.directory; this way ~/.gitconfig stays untouched
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$KSUN"
+
+          # The clang Kleaf used for this tree and Kleaf's flags: host tools against the glibc
+          # 2.17 sysroot + kernel-build-tools (BoringSSL for sign-file), USERCFLAGS/USERLDFLAGS
+          # against the NDK sysroot (without them olddefconfig drops CC_CAN_LINK*), and the exact
+          # release of the kernel just built, so the module's vermagic is identical to it.
+          CONSTANTS="$COMMON/build.config.constants"
+          CLANG_VERSION=$(sed -n 's/^CLANG_VERSION=//p' "$CONSTANTS")
+          NDK_TRIPLE=$(sed -n 's/^AARCH64_NDK_TRIPLE=//p' "$CONSTANTS")
+          : "${NDK_TRIPLE:=aarch64-linux-android31}"
+          PB="$CONFIG/prebuilts"
+          SYSROOT="$PB/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8/sysroot"
+          NDK_SYSROOT="$PB/ndk-r23/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+          KBT="$PB/kernel-build-tools/linux-x86"
+          export PATH="$PB/clang/host/linux-x86/clang-$CLANG_VERSION/bin:$KBT/bin:$PATH"
+          if [ -d "$CONFIG/build/kernel/build-tools/path/linux-x86" ]; then
+            export PATH="$PATH:$CONFIG/build/kernel/build-tools/path/linux-x86"
+          fi
+          KBUILD_OUT="$CONFIG/bazel-bin/projects/s5e8845/s5e8845_user"
+          VMLINUX="$KBUILD_OUT/vmlinux"
+          [ -f "$VMLINUX" ] || VMLINUX=$(find -L "$CONFIG/bazel-bin/projects/s5e8845" -maxdepth 2 -name vmlinux 2>/dev/null | head -n1 || true)
+          REL=$(grep -a -m1 -oE 'Linux version [0-9][^ ]*' "$VMLINUX" 2>/dev/null | head -n1 | cut -d' ' -f3 || true)
+          [ -n "$REL" ] || { echo "::error::no kernel release found in vmlinux (${VMLINUX:-not found})"; exit 1; }
+          echo "kernel release: $REL"
+          KCF=-D__ANDROID_COMMON_KERNEL__
+          K=(ARCH=arm64 LLVM=1 "KCFLAGS=$KCF" "KERNELRELEASE=$REL"
+             "HOSTCFLAGS=--sysroot=$SYSROOT -I$KBT/include"
+             "HOSTLDFLAGS=--sysroot=$SYSROOT -L$KBT/lib64 -fuse-ld=lld --rtlib=compiler-rt"
+             "USERCFLAGS=--target=$NDK_TRIPLE --sysroot=$NDK_SYSROOT -Wno-unused-function"
+             "USERLDFLAGS=-fuse-ld=lld --rtlib=compiler-rt --target=$NDK_TRIPLE")
+
+          # upstream's modpost patch (ddk-lkm-ksu.yml); undone when this step ends
+          MODPOST="$COMMON/scripts/mod/modpost.c"
+          cp "$MODPOST" "$RUNNER_TEMP/modpost.c.orig"
+          trap 'cp "$RUNNER_TEMP/modpost.c.orig" "$MODPOST"' EXIT
+          sed -i -E 's/^([[:space:]]*)check_exports\(mod\);/\1\/\/ check_exports(mod);/' "$MODPOST"
+          sed -i 's/^static void check_exports(/static void __attribute__((unused)) check_exports(/' "$MODPOST"
+          grep -q '// check_exports(mod);' "$MODPOST" || { echo "::error::modpost patch did not apply"; exit 1; }
+
+          # the exact configuration Kleaf built (else the one embedded in the Image)
+          if [ -f "$KBUILD_OUT/.config" ]; then cp -L "$KBUILD_OUT/.config" "$KO_KDIR/.config"; else cp ikconfig.txt "$KO_KDIR/.config"; fi
+          cp "$KO_KDIR/.config" "$RUNNER_TEMP/kleaf.config"
+          make -C "$COMMON" O="$KO_KDIR" "${K[@]}" olddefconfig
+          # Config drift can change structures the module shares with the kernel (struct module
+          # with DEBUG_INFO_BTF_MODULES, say). Options that only describe the host toolchain are
+          # allowed; any other change still builds the module, for the log, but quarantines it.
+          DRIFT=""
+          if ! diff -u "$RUNNER_TEMP/kleaf.config" "$KO_KDIR/.config" > "$OUT/olddefconfig.diff"; then
+            cat "$OUT/olddefconfig.diff"
+            DRIFT=$(grep -E '^[-+](CONFIG_[A-Za-z0-9_]+=|# CONFIG_[A-Za-z0-9_]+ is not set)' "$OUT/olddefconfig.diff" \
+                      | grep -vE 'CONFIG_(CC_CAN_LINK|CC_CAN_LINK_STATIC|UAPI_HEADER_TEST|RUST_IS_AVAILABLE)[= ]' || true)
+            if [ -n "$DRIFT" ]; then
+              echo "::error::olddefconfig changed the Kleaf .config (diff above); the module will be quarantined"
+            else
+              echo "::notice::olddefconfig changed only host-toolchain options (diff above)"
+            fi
+          else
+            rm -f "$OUT/olddefconfig.diff"
+          fi
+          make -C "$COMMON" O="$KO_KDIR" "${K[@]}" -j"$(nproc)" modules_prepare
+          # generated SELinux headers (flask.h, av_permissions.h), as upstream does
+          make -C "$COMMON" O="$KO_KDIR" "${K[@]}" -j"$(nproc)" security/selinux/built-in.a
+          # UAPI headers for the embedded preinit runner (CONFIG_HEADERS_INSTALL normally has them)
+          if [ ! -f "$KO_KDIR/usr/include/linux/unistd.h" ]; then
+            make -C "$COMMON" O="$KO_KDIR" "${K[@]}" headers
+          fi
+          # this kernel's exports (unused without export checks, but keeps modpost from warning)
+          if [ -f "$KBUILD_OUT/Module.symvers" ]; then cp -L "$KBUILD_OUT/Module.symvers" "$KO_KDIR/"; fi
+
+          # -Wno-error: CONFIG_WERROR is on, and a new warning against Samsung's headers should not
+          # cost the fallback (warnings still show in the log)
+          make -C "$KO_KDIR" "${K[@]}" "KCFLAGS=$KCF -Wno-error" M="$KSUN/kernel" src="$KSUN/kernel" CONFIG_KSU=m -j"$(nproc)" modules
+          KO="$OUT/android14-6.1_kernelsu.ko"
+          cp "$KSUN/kernel/kernelsu.ko" "$KO"
+          llvm-strip -d "$KO"
+          echo "built kernelsu.ko: $(stat -c %s "$KO") bytes, KernelSU-Next version $KSUN_VERSION, vermagic for $REL"
+          if [ -n "$DRIFT" ]; then
+            mv "$KO" "$KO.CONFIG-DRIFT-DO-NOT-USE"
+            echo "::error::kernelsu.ko quarantined (config drift):"; printf '%s\n' "$DRIFT"
+            exit 1
+          fi
+
+      # ---- first LKM gate without flashing: can ksuinit bind every undefined symbol? ----
+      # Upstream's kernel/tools/check_symbol.c against this kernel's vmlinux, for the module above
+      # and for the official prebuilt one from KernelSU-Next's CI (ksun_ci_run). It wants every
+      # undefined symbol defined in vmlinux and an empty __versions table. .BTF and kCFI are
+      # reported too: BTF from a different vmlinux fails module load unless
+      # MODULE_ALLOW_BTF_MISMATCH is set, and with CFI_CLANG a module without kCFI traps.
+      # Not covered: struct layouts (the official module was built against Google's tree) and
+      # symbols that vmlinux has but /proc/kallsyms might not show at runtime.
+      - name: LKM symbol check against this kernel (best-effort)
+        id: ksun_check
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KSUN_REF: ${{ inputs.ksun_ref }}
+          KSUN_CI_RUN: ${{ inputs.ksun_ci_run }}
+        run: |
+          set -euo pipefail
+          OUT="$GITHUB_WORKSPACE/ksun-out"
+          REPORT="$OUT/lkm-symbol-check.txt"
+          mkdir -p "$OUT"
+          CLANG_VERSION=$(sed -n 's/^CLANG_VERSION=//p' "$COMMON/build.config.constants")
+          PB="$CONFIG/prebuilts"
+          SYSROOT="$PB/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8/sysroot"
+          export PATH="$PB/clang/host/linux-x86/clang-$CLANG_VERSION/bin:$PATH"
+
+          KBUILD_OUT="$CONFIG/bazel-bin/projects/s5e8845/s5e8845_user"
+          VMLINUX="$KBUILD_OUT/vmlinux"
+          [ -f "$VMLINUX" ] || VMLINUX=$(find -L "$CONFIG/bazel-bin/projects/s5e8845" -maxdepth 2 -name vmlinux 2>/dev/null | head -n1 || true)
+          if [ -z "$VMLINUX" ] || [ ! -f "$VMLINUX" ]; then echo "::error::vmlinux not found"; exit 1; fi
+          CFG="$KBUILD_OUT/.config"; [ -f "$CFG" ] || CFG=ikconfig.txt
+          # this kernel's symbol list, so any other module can be checked offline later
+          SM="$KBUILD_OUT/System.map"
+          [ -f "$SM" ] || SM=$(find -L "$CONFIG/bazel-bin/projects/s5e8845" -maxdepth 2 -name System.map 2>/dev/null | head -n1 || true)
+          if [ -n "$SM" ] && [ -f "$SM" ]; then cp -L "$SM" "$OUT/System.map"; else echo "::warning::System.map not found"; fi
+
+          # the checker, from the checkout of the previous step or fetched at the same commit
+          SRC="$GITHUB_WORKSPACE/ksun/kernel/tools/check_symbol.c"
+          if [ ! -f "$SRC" ]; then
+            SRC="$RUNNER_TEMP/check_symbol.c"
+            curl -fsSL "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/$KSUN_REF/kernel/tools/check_symbol.c" -o "$SRC" || exit 1
+          fi
+          CHECK="$RUNNER_TEMP/check_symbol"
+          clang --sysroot="$SYSROOT" -fuse-ld=lld --rtlib=compiler-rt -O2 -o "$CHECK" "$SRC" \
+            || cc -O2 -o "$CHECK" "$SRC" || exit 1
+
+          {
+            echo "kernel: $(grep -a -m1 -oE 'Linux version [0-9][^ ]*' "$VMLINUX" | head -n1)"
+            grep -E '^(# )?CONFIG_(DEBUG_INFO_BTF|DEBUG_INFO_BTF_MODULES|MODULE_ALLOW_BTF_MISMATCH|CFI_CLANG|MODVERSIONS|MODULE_SIG_FORCE)( |=)' "$CFG" || true
+            echo "PASS = every undefined symbol is in this vmlinux's symbol table and __versions is empty."
+            echo "Not covered: struct layouts, and symbols /proc/kallsyms might not show at runtime."
+          } > "$REPORT"
+
+          # The official prebuilt module. Downloading another repository's artifact may need more
+          # than this job's token can do, so a failure is reported, not fatal; System.map above
+          # allows the same check offline.
+          OFFICIAL=""; OFF_RES=n/a
+          if [ -n "${KSUN_CI_RUN:-}" ]; then
+            if DL=$(gh run download "$KSUN_CI_RUN" --repo KernelSU-Next/KernelSU-Next \
+                      --name aarch64-android14-6.1-ksu-lkm --dir "$RUNNER_TEMP/official-ko" 2>&1); then
+              f=$(find "$RUNNER_TEMP/official-ko" -name '*.ko' | head -n1)
+              if [ -n "$f" ]; then
+                mkdir -p "$OUT/official-run-$KSUN_CI_RUN"
+                OFFICIAL="$OUT/official-run-$KSUN_CI_RUN/$(basename "$f")"
+                cp "$f" "$OFFICIAL"
+              else
+                OFF_RES="no-ko-in-artifact"
+              fi
+            else
+              OFF_RES="download-failed"
+              echo "::warning::could not download aarch64-android14-6.1-ksu-lkm from KernelSU-Next run $KSUN_CI_RUN: $DL"
+              printf '\n== official prebuilt (KernelSU-Next run %s): download failed\n%s\n' "$KSUN_CI_RUN" "$DL" >> "$REPORT"
+            fi
+          fi
+
+          check() {  # check <label> <ko>: report, then check_symbol's exit status
+            echo; echo "== $1: $2 ($(stat -c %s "$2") bytes)"
+            echo "undefined symbols: $(llvm-nm -u "$2" | wc -l)"
+            echo "vermagic: $(llvm-readelf -p .modinfo "$2" | grep -o 'vermagic=.*' | head -n1)"
+            echo "sections: $(llvm-objdump -h "$2" | awk '$2 ~ /^(__versions|\.BTF)$/ {printf "%s=0x%s ", $2, $3}')"
+            # arm64 kCFI check sites are brk #0x8000-0x83ff (#0x800 is BUG/WARN)
+            echo "kCFI check sites: $(llvm-objdump -d --no-show-raw-insn "$2" | grep -cE 'brk[[:space:]]+#0x8[0-3][0-9a-f]{2}([^0-9a-f]|$)')"
+            "$CHECK" "$2" "$VMLINUX" 2>&1
+          }
+          SRC_RES=n/a
+          for ko in "$OUT/android14-6.1_kernelsu.ko" "$OUT/android14-6.1_kernelsu.ko.CONFIG-DRIFT-DO-NOT-USE"; do
+            [ -f "$ko" ] || continue
+            if check "source-built (KernelSU-Next $KSUN_REF)" "$ko" >> "$REPORT"; then SRC_RES=PASS; else SRC_RES=FAIL; fi
+            case "$ko" in *DO-NOT-USE) SRC_RES="$SRC_RES-but-quarantined";; esac
+          done
+          if [ -n "$OFFICIAL" ]; then
+            if check "official prebuilt (KernelSU-Next run $KSUN_CI_RUN)" "$OFFICIAL" >> "$REPORT"; then OFF_RES=PASS; else OFF_RES=FAIL; fi
+          fi
+          cat "$REPORT"
+          { echo "source=$SRC_RES"; echo "official=$OFF_RES"; } >> "$GITHUB_OUTPUT"
+          case "$SRC_RES $OFF_RES" in *FAIL*) exit 1;; esac
+
+      - name: Upload source-built kernelsu.ko and symbol report
+        if: ${{ !cancelled() && hashFiles('ksun-out/**') != '' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ env.FILE_NAME }}-kernelsu-ko-${{ steps.ksun_ko.outputs.ksun_short || 'nobuild' }}
+          path: ./ksun-out/**
+
       - name: Build summary
         if: ${{ always() }}
         run: |
@@ -280,5 +514,12 @@ jobs:
             echo "- KernelSU: NOT built in (KSU-less base for the LKM experiment)"
             if [ -f AnyKernel3/Image ]; then echo "- Image: $(stat -c %s AnyKernel3/Image) bytes"; else echo "- Image: missing"; fi
             echo "- lkmtest.ko in-run build: ${{ steps.lkmtest.outcome }}"
+            echo "- kernelsu.ko from source (KernelSU-Next ${{ steps.ksun_ko.outputs.ksun_short || '?' }}, version ${{ steps.ksun_ko.outputs.ksun_version || '?' }}): ${{ steps.ksun_ko.outcome }}"
+            echo "- symbol check against this vmlinux (${{ steps.ksun_check.outcome }}): source-built ${{ steps.ksun_check.outputs.source || 'n/a' }}, official ${{ steps.ksun_check.outputs.official || 'n/a' }}"
             if grep -q '^# CONFIG_UH is not set' ikconfig.txt 2>/dev/null; then echo "- UH/RKP/KDP: off (confirmed in embedded config)"; fi
+            if [ -f ksun-out/lkm-symbol-check.txt ]; then
+              printf '\n<details><summary>LKM symbol check report</summary>\n\n```\n'
+              cat ksun-out/lkm-symbol-check.txt
+              printf '```\n</details>\n'
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
