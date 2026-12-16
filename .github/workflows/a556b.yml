@@ -15,8 +15,10 @@ name: Build A556B kernel
 # ours lives under .github/actions/a556b/, patches/, workspace/ and this file.
 #
 # Flash the AnyKernel3 zip from the run's artifacts (or the release) with the
-# KernelSU-Next manager or a custom recovery; vendor_boot, init_boot, vendor_dlkm
-# and dtbo stay stock.
+# KernelSU-Next manager, Kernel Flasher or a custom recovery. It is packed with our own
+# AnyKernel3 for the A55 (allmycodeisfromllm/AK3-osm0sis, branch a556b): it writes the
+# kernel into boot_a only and stops on any other device or slot; vbmeta, init_boot,
+# vendor_boot, vendor_dlkm and dtbo stay stock. The artifact is the zip itself.
 #
 # On GitHub-hosted runners the Kleaf toolchain (1.7 GB compressed) comes from the
 # repository's Actions cache instead of a 7-minute googlesource download. The build job
@@ -175,6 +177,10 @@ jobs:
       || 'ubuntu-latest' }}
     # the larger runner bills per minute, so a hung job there is cut off after two hours
     timeout-minutes: ${{ inputs.runner == 'github-large' && 120 || 300 }}
+    # for the release job: the zip's file name (= its artifact name) and the AnyKernel3 commit
+    outputs:
+      ak3_zip: ${{ steps.ak3.outputs.name }}
+      ak3_sha: ${{ steps.deps.outputs.ak3_sha }}
 
     steps:
       - name: Check the larger runner is reachable
@@ -226,7 +232,8 @@ jobs:
           fi
 
       # ---- sources ----
-      - name: WildKernels patches and AnyKernel3
+      - name: WildKernels patches and our AnyKernel3
+        id: deps
         uses: ./.github/actions/a556b/dependencies
 
       - name: Kernel source
@@ -334,14 +341,16 @@ jobs:
           bazel_flags: ${{ inputs.runner == 'local' && env.LOCAL_BAZEL_FLAGS || '' }}
 
       - name: Prepare AnyKernel3
+        id: ak3
         uses: ./.github/actions/a556b/ak3zip-prep
 
-      - name: Upload AnyKernel3 artifact
-        uses: actions/upload-artifact@v6
+      # The flashable zip itself, not a zip around it: with archive false the artifact is
+      # named after the file, <FILE_NAME>-AnyKernel3.zip.
+      - name: Upload AnyKernel3 zip
+        uses: actions/upload-artifact@v7
         with:
-          name: ${{ env.FILE_NAME }}-AnyKernel3
-          path: ./AnyKernel3/**
-          compression-level: 9
+          path: ${{ steps.ak3.outputs.zip }}
+          archive: false
           if-no-files-found: error
 
       - name: Upload Image and config
@@ -392,7 +401,11 @@ jobs:
             [ -d "$CONFIG/kernel/NoMount" ] && echo "- NoMount: $(git -C "$CONFIG/kernel/NoMount" rev-parse HEAD)"
             [ -d "$CONFIG/kernel/Baseband-guard" ] && echo "- Baseband-guard: $(git -C "$CONFIG/kernel/Baseband-guard" rev-parse HEAD)"
             [ -d kernel_patches ] && echo "- kernel_patches: $(git -C kernel_patches rev-parse HEAD)"
+            [ -d AnyKernel3/.git ] && echo "- AnyKernel3: allmycodeisfromllm/AK3-osm0sis a556b @ $(git -C AnyKernel3 rev-parse HEAD)"
             if [ -f AnyKernel3/Image ]; then echo "- Image: $(stat -c %s AnyKernel3/Image) bytes"; else echo "- Image: missing"; fi
+            if [ -n "${AK3_ZIP:-}" ] && [ -f "$AK3_ZIP" ]; then
+              echo "- zip: ${AK3_ZIP##*/}, $(stat -c %s "$AK3_ZIP") bytes, sha256 \`$(sha256sum "$AK3_ZIP" | cut -d' ' -f1)\`"
+            fi
             if [ -f patch-rejects/index.txt ]; then echo "- rejected hunks:"; sed 's/^/  - /' patch-rejects/index.txt; fi
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -413,11 +426,14 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Download AnyKernel3 artifact
+      # The artifact is the flashable zip itself (uploaded with archive false). Without
+      # skip-decompress the action would unpack anything served as application/zip.
+      - name: Download AnyKernel3 zip
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: '*-AnyKernel3'
+          name: ${{ needs.build.outputs.ak3_zip }}
           path: ./downloaded-artifacts
+          skip-decompress: true
 
       - name: Next tag
         env:
@@ -443,7 +459,7 @@ jobs:
           {
             echo "SM-A556B (Galaxy A55 5G) kernel built from allmycodeisfromllm/A556B-source @ \`${{ inputs.source_ref }}\`."
             echo
-            echo "Flash the AnyKernel3 zip with the KernelSU-Next manager or a custom recovery. Stock vendor_boot, init_boot, vendor_dlkm and dtbo stay in place."
+            echo "Flash the AnyKernel3 zip with the KernelSU-Next manager, Kernel Flasher or a custom recovery. It writes the kernel into boot_a (slot A) only and stops on any other device or slot; vbmeta, init_boot, vendor_boot, vendor_dlkm and dtbo stay stock."
             echo
             echo "Features:"
             [ "${{ inputs.ksun }}" = true ] && echo "- KernelSU-Next (pershoot dev-susfs) - https://github.com/KernelSU-Next/KernelSU-Next"
@@ -464,17 +480,28 @@ jobs:
             echo "- susfs4ksu gki-android14-6.1: $SUSFS_61"
             echo "- Baseband-guard: $BBG_HASH"
             echo "- NoMount: $NM_HASH"
+            echo "- AnyKernel3 (allmycodeisfromllm/AK3-osm0sis a556b): $AK3_SHA"
           } > release_body.md
+        env:
+          AK3_SHA: ${{ needs.build.outputs.ak3_sha }}
 
-      - name: Zip and publish
+      - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
+          AK3_ZIP: ${{ needs.build.outputs.ak3_zip }}
         run: |
+          set -euo pipefail
+          # download-artifact saves a raw file under the name the blob storage reports (or just
+          # "artifact"), so put the one downloaded file back under the artifact's own name.
           shopt -s nullglob
-          for dir in ./downloaded-artifacts/*-AnyKernel3/; do
-            name=$(basename "$dir")
-            (cd "$dir" && zip -r -9 "../../${name}.zip" ./*)
-          done
-          ls -la ./*.zip
+          files=(./downloaded-artifacts/*)
+          if [ -z "$AK3_ZIP" ] || [ ${#files[@]} -ne 1 ] || [ ! -f "${files[0]}" ]; then
+            echo "::error::expected exactly the AnyKernel3 zip '$AK3_ZIP', found: ${files[*]:-nothing}"
+            exit 1
+          fi
+          mv "${files[0]}" "./$AK3_ZIP"
+          unzip -tq "./$AK3_ZIP"
+          ls -la "./$AK3_ZIP"
+          sha256sum "./$AK3_ZIP"
           prerelease=""; [ "${{ inputs.release_type }}" = "Pre-Release" ] && prerelease="--prerelease"
-          gh release create "$NEW_TAG" ./*.zip $prerelease --title "SM-A556B kernel $NEW_TAG" --notes-file release_body.md
+          gh release create "$NEW_TAG" "./$AK3_ZIP" $prerelease --title "SM-A556B kernel $NEW_TAG" --notes-file release_body.md

@@ -1,5 +1,15 @@
 name: prepare ak3
-description: copy the built Image into the AnyKernel3 folder and sanity-check its embedded config
+description: >
+  copy the built Image into the AnyKernel3 folder, sanity-check its embedded config and pack the
+  flashable zip with the AnyKernel3's own pack.sh
+
+outputs:
+  zip:
+    description: absolute path of the flashable zip, <FILE_NAME>-AnyKernel3.zip
+    value: ${{ steps.pack.outputs.zip }}
+  name:
+    description: its file name, which is also the artifact name when it is uploaded with archive false
+    value: ${{ steps.pack.outputs.name }}
 
 runs:
   using: composite
@@ -41,3 +51,27 @@ runs:
             exit 1
           fi
         done
+
+    - name: pack the flashable zip
+      id: pack
+      shell: bash
+      run: |
+        set -euo pipefail
+        : "${FILE_NAME:?set by the artifact name step}" "${SOURCE_SHA:?set by the source step}"
+        # The zip prints its version file while flashing: add the exact source commit there, the
+        # way A137F's builds do (Tag: for a tagged commit, Commit: otherwise).
+        if [ "${SOURCE_TAG:-}" = "g${SOURCE_SHA:0:12}" ] || [ -z "${SOURCE_TAG:-}" ]; then
+          echo "Commit: ${SOURCE_SHA:0:12}" >> "$ANYKERNEL3/version"
+        else
+          echo "Tag: $SOURCE_TAG (${SOURCE_SHA:0:12})" >> "$ANYKERNEL3/version"
+        fi
+        # pack.sh refuses anything but an arm64 Linux 6.1 Image and zips a fixed file list
+        # (anykernel.sh, version, LICENSE, META-INF, tools and the Image), nothing else.
+        mkdir -p "$GITHUB_WORKSPACE/dist"
+        zip="$GITHUB_WORKSPACE/dist/$FILE_NAME-AnyKernel3.zip"
+        "$ANYKERNEL3/pack.sh" "$ANYKERNEL3/Image" "$zip"
+        unzip -l "$zip"
+        sha256sum "$zip"
+        echo "AK3_ZIP=$zip" >> "$GITHUB_ENV"
+        echo "zip=$zip" >> "$GITHUB_OUTPUT"
+        echo "name=${zip##*/}" >> "$GITHUB_OUTPUT"

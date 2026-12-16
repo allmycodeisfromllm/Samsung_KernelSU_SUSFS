@@ -1,10 +1,18 @@
 name: clone dependencies
-description: WildKernels' patch collection and their AnyKernel3 template, always at their latest commit
+description: >
+  WildKernels' patch collection, always at its latest commit, and the A55's own AnyKernel3
+  (allmycodeisfromllm/AK3-osm0sis, branch a556b)
+
+outputs:
+  ak3_sha:
+    description: commit of the AnyKernel3 the zip is packed with
+    value: ${{ steps.clone.outputs.ak3_sha }}
 
 runs:
   using: composite
   steps:
     - name: clone kernel patches and AnyKernel3
+      id: clone
       shell: bash
       run: |
         set -euo pipefail
@@ -12,6 +20,10 @@ runs:
         # actions never see files left behind by an earlier build.
         rm -rf kernel_patches AnyKernel3
         git clone -q --depth 1 https://github.com/WildKernels/kernel_patches.git
-        git clone -q --depth 1 -b gki-2.0 https://github.com/WildKernels/AnyKernel3.git
+        # Our AnyKernel3 for the A55 instead of WildKernels' generic gki-2.0 template: it always
+        # writes the kernel into boot_a and nothing else (no slot switching, vbmeta, init_boot or
+        # vendor_boot), aborts on any other device or slot, and its pack.sh builds the zip.
+        git clone -q --depth 1 -b a556b https://github.com/allmycodeisfromllm/AK3-osm0sis.git AnyKernel3
         echo "kernel_patches: $(git -C kernel_patches rev-parse --short HEAD)"
-        echo "AnyKernel3:     $(git -C AnyKernel3 rev-parse --short HEAD)"
+        echo "AnyKernel3:     $(git -C AnyKernel3 rev-parse --short HEAD) (AK3-osm0sis a556b)"
+        echo "ak3_sha=$(git -C AnyKernel3 rev-parse HEAD)" >> "$GITHUB_OUTPUT"

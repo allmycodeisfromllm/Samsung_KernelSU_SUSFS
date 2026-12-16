@@ -20,7 +20,9 @@ name: Build A556B LKM-test kernel
 # tree) does not fit Samsung's. Then upstream's own kernel/tools/check_symbol.c checks both
 # modules against this kernel's vmlinux: a first LKM gate (symbols only), without flashing.
 #
-# Flash the AnyKernel3 zip as usual; vendor_boot, init_boot, vendor_dlkm and dtbo stay stock.
+# Flash the AnyKernel3 zip as usual. It is packed with our own AnyKernel3 for the A55 (see
+# a556b.yml): boot_a only, so vbmeta, init_boot, vendor_boot, vendor_dlkm and dtbo stay stock.
+# The artifact is the zip itself.
 #
 # For diagnosis the kernel log is 8 MB instead of 128 KB (log_buf_len=8M on the built-in command
 # line): ksuinit, PID 1 of a KernelSU-patched init_boot, says in the first second of boot whether
@@ -183,7 +185,7 @@ jobs:
           fi
 
       # ---- sources ----
-      - name: WildKernels patches and AnyKernel3
+      - name: WildKernels patches and our AnyKernel3
         uses: ./.github/actions/a556b/dependencies
 
       - name: Kernel source
@@ -248,6 +250,7 @@ jobs:
           bazel_flags: ${{ inputs.runner == 'local' && env.LOCAL_BAZEL_FLAGS || '' }}
 
       - name: Prepare AnyKernel3
+        id: ak3
         uses: ./.github/actions/a556b/ak3zip-prep
 
       - name: Check log_buf_len=8M reached the kernel
@@ -260,12 +263,12 @@ jobs:
             exit 1
           fi
 
-      - name: Upload AnyKernel3 artifact
-        uses: actions/upload-artifact@v6
+      # the flashable zip itself; with archive false the artifact is named after the file
+      - name: Upload AnyKernel3 zip
+        uses: actions/upload-artifact@v7
         with:
-          name: ${{ env.FILE_NAME }}-AnyKernel3
-          path: ./AnyKernel3/**
-          compression-level: 9
+          path: ${{ steps.ak3.outputs.zip }}
+          archive: false
           if-no-files-found: error
 
       - name: Collect Image, config and Module.symvers
@@ -547,7 +550,11 @@ jobs:
             echo "- runner: ${{ inputs.runner == 'github-large' && format('kernel-{0}', inputs.large_size) || inputs.runner }}, LTO: ${{ inputs.lto }}"
             echo "- Kleaf toolchain: ${{ steps.toolchain.outputs.source || 'not installed' }}"
             echo "- KernelSU: NOT built in (KSU-less base for the LKM experiment)"
+            [ -d AnyKernel3/.git ] && echo "- AnyKernel3: allmycodeisfromllm/AK3-osm0sis a556b @ $(git -C AnyKernel3 rev-parse HEAD)"
             if [ -f AnyKernel3/Image ]; then echo "- Image: $(stat -c %s AnyKernel3/Image) bytes"; else echo "- Image: missing"; fi
+            if [ -n "${AK3_ZIP:-}" ] && [ -f "$AK3_ZIP" ]; then
+              echo "- zip: ${AK3_ZIP##*/}, $(stat -c %s "$AK3_ZIP") bytes, sha256 \`$(sha256sum "$AK3_ZIP" | cut -d' ' -f1)\`"
+            fi
             echo "- lkmtest.ko in-run build: ${{ steps.lkmtest.outcome }}"
             echo "- kernelsu.ko from source (KernelSU-Next ${{ steps.ksun_ko.outputs.ksun_short || '?' }}, version ${{ steps.ksun_ko.outputs.ksun_version || '?' }}): ${{ steps.ksun_ko.outcome }}"
             echo "- symbol check against this vmlinux (${{ steps.ksun_check.outcome }}): source-built ${{ steps.ksun_check.outputs.source || 'n/a' }}, official ${{ steps.ksun_check.outputs.official || 'n/a' }}"

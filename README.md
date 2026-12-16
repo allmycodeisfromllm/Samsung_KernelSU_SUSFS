@@ -11,7 +11,7 @@ everything of ours lives in separate files so `git merge upstream/main` stays co
 | `.github/workflows/a556b.yml` | the build: *Run workflow* with the source ref, features, LTO and `runner` = `github` or `local` (self-hosted runner in the Droidspaces container) |
 | `.github/actions/a556b/source` | materialise the source tree, move `projects/` beside `kernel/`, add `WORKSPACE`, apply `patches/a556b`, pin `BUILD_NUMBER` to the source tag |
 | `.github/actions/a556b/toolchain` + `toolchain/manifest.tsv` | the AOSP Kleaf build system and prebuilts (clang-r487747c, build-tools, bazel, jdk11, sysroots) as pinned gitiles tarballs; on GitHub-hosted runners restored from the Actions cache, which the build jobs can only read and the `toolchain-cache` jobs fill |
-| `.github/actions/a556b/{build,ak3zip-prep,...}` | Bazel build of `//projects/s5e8845:s5e8845_user`, AnyKernel3 packaging, naming |
+| `.github/actions/a556b/{build,ak3zip-prep,...}` | Bazel build of `//projects/s5e8845:s5e8845_user`, packaging with our AnyKernel3 ([allmycodeisfromllm/AK3-osm0sis](https://github.com/allmycodeisfromllm/AK3-osm0sis/tree/a556b), branch `a556b`, through its `pack.sh`), naming |
 | `patches/a556b/` | the small source edits WildKernels carry on their `SM-A556B-Oneui7` branch (include reorders the SUSFS patch needs) |
 | `scripts/build-locally.sh` | the same sequence without Actions, for a shell in the container |
 | `.github/workflows/lkm-test.yml` + `lkm-test/` | the KSU-less LKM-test kernel for the KernelSU-Next LKM experiment (8 MB kernel log via `log_buf_len=8M`, so a failed module load can be read back), plus (best-effort) `lkmtest.ko`, KernelSU-Next's `kernelsu.ko` built from source against that kernel (`ksun_ref`), and upstream's `check_symbol` run for it and the official prebuilt module (`ksun_ci_run`) against the kernel's `vmlinux` |
@@ -23,8 +23,10 @@ Branches: `main` mirrors upstream, `a556b` is ours. Upstream's `main.yml` (the 6
 is disabled in this fork. Keep it disabled: its jobs set no `cache-mode`, so they could write the
 Kleaf toolchain entry in the Actions cache, which only the `toolchain-cache` jobs are meant to fill.
 A workflow that a sync merges in from upstream has the same access unless it sets `cache-mode`.
-Flash the `*-AnyKernel3.zip` artifact with the KernelSU-Next manager or a custom recovery;
-`vendor_boot`, `init_boot`, `vendor_dlkm` and `dtbo` stay stock. Droidspaces works without
+Flash the `*-AnyKernel3.zip` artifact (the artifact is the zip itself) with the KernelSU-Next
+manager, Kernel Flasher or a custom recovery. Our AnyKernel3 writes the kernel into `boot_a` only and
+stops on any other device or slot; `vbmeta`, `init_boot`, `vendor_boot`, `vendor_dlkm` and `dtbo`
+stay stock. Droidspaces works without
 PID/CPU limits (those options would change the stock-module ABI), and SUSFS'
 "hide sus mounts for all processes" must stay off for containers to boot.
 
