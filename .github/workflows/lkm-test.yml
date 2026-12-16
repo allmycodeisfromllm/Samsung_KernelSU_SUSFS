@@ -22,6 +22,11 @@ name: Build A556B LKM-test kernel
 #
 # Flash the AnyKernel3 zip as usual; vendor_boot, init_boot, vendor_dlkm and dtbo stay stock.
 #
+# For diagnosis the kernel log is 8 MB instead of 128 KB (log_buf_len=8M on the built-in command
+# line): ksuinit, PID 1 of a KernelSU-patched init_boot, says in the first second of boot whether
+# kernelsu.ko loaded, and the default ring has overwritten that within a minute. With 8 MB the
+# whole boot is still there once adb works, and `adb bugreport` collects it without root.
+#
 # runner=github-large: one of the organization's larger GitHub-hosted runners, sized by
 # large_size and billed per minute; only available while the repository belongs to an
 # organization on GitHub Team (see a556b.yml).
@@ -203,6 +208,25 @@ jobs:
       - name: Kernel configuration (Samsung security off, KALLSYMS/overlayfs on)
         uses: ./.github/actions/configs
 
+      # printk moves to an 8 MiB ring early in boot, allocated from memblock together with its
+      # record tables: 256k records x 136 bytes (Samsung's PRINTK_PROCESS adds 24), ~42 MiB in all.
+      # CMDLINE_EXTEND puts the built-in line first and the bootloader's arguments after it, so a
+      # log_buf_len from the bootloader would still win (stock passes none). LOG_BUF_SHIFT stays
+      # at 17: a bigger static ring grows the kernel's in-memory image (.bss), and the bootloader
+      # loads the kernel into a fixed area.
+      - name: Bigger kernel log (log_buf_len=8M on the built-in command line)
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -q '^CONFIG_CMDLINE_EXTEND=y' "$GKI_DEFCONFIG" \
+            || { echo "::error::CONFIG_CMDLINE_EXTEND is not set: the built-in command line would be ignored"; exit 1; }
+          CUR=$("$COMMON/scripts/config" --file "$GKI_DEFCONFIG" --state CMDLINE)
+          case "$CUR" in undef|n|"") echo "::error::no CONFIG_CMDLINE in $GKI_DEFCONFIG"; exit 1;; esac
+          # drop an earlier log_buf_len so the step stays idempotent
+          NEW="$(printf '%s' "$CUR" | sed -E 's/(^| )log_buf_len=[^ ]*//g; s/^ +//') log_buf_len=8M"
+          "$COMMON/scripts/config" --file "$GKI_DEFCONFIG" --set-str CMDLINE "$NEW"
+          grep '^CONFIG_CMDLINE' "$GKI_DEFCONFIG"
+
       - name: Kernel name
         uses: ./.github/actions/a556b/kernel-name
         with:
@@ -225,6 +249,16 @@ jobs:
 
       - name: Prepare AnyKernel3
         uses: ./.github/actions/a556b/ak3zip-prep
+
+      - name: Check log_buf_len=8M reached the kernel
+        run: |
+          if grep '^CONFIG_CMDLINE=' ikconfig.txt | grep -qE '[" ]log_buf_len=8M[" ]'; then
+            grep -E '^CONFIG_CMDLINE(_EXTEND)?=' ikconfig.txt
+          else
+            echo "::error::log_buf_len=8M is not in the embedded CONFIG_CMDLINE"
+            grep -E '^(# )?CONFIG_CMDLINE' ikconfig.txt || true
+            exit 1
+          fi
 
       - name: Upload AnyKernel3 artifact
         uses: actions/upload-artifact@v6
@@ -476,6 +510,7 @@ jobs:
 
           check() {  # check <label> <ko>: report, then check_symbol's exit status
             echo; echo "== $1: $2 ($(stat -c %s "$2") bytes)"
+            echo "sha256: $(sha256sum "$2" | cut -d' ' -f1)"
             echo "undefined symbols: $(llvm-nm -u "$2" | wc -l)"
             echo "vermagic: $(llvm-readelf -p .modinfo "$2" | grep -o 'vermagic=.*' | head -n1)"
             echo "sections: $(llvm-objdump -h "$2" | awk '$2 ~ /^(__versions|\.BTF)$/ {printf "%s=0x%s ", $2, $3}')"
@@ -517,6 +552,7 @@ jobs:
             echo "- kernelsu.ko from source (KernelSU-Next ${{ steps.ksun_ko.outputs.ksun_short || '?' }}, version ${{ steps.ksun_ko.outputs.ksun_version || '?' }}): ${{ steps.ksun_ko.outcome }}"
             echo "- symbol check against this vmlinux (${{ steps.ksun_check.outcome }}): source-built ${{ steps.ksun_check.outputs.source || 'n/a' }}, official ${{ steps.ksun_check.outputs.official || 'n/a' }}"
             if grep -q '^# CONFIG_UH is not set' ikconfig.txt 2>/dev/null; then echo "- UH/RKP/KDP: off (confirmed in embedded config)"; fi
+            if grep '^CONFIG_CMDLINE=' ikconfig.txt 2>/dev/null | grep -qE '[" ]log_buf_len=8M[" ]'; then echo "- kernel log: 8 MB, log_buf_len=8M on the built-in command line (confirmed in embedded config)"; fi
             if [ -f ksun-out/lkm-symbol-check.txt ]; then
               printf '\n<details><summary>LKM symbol check report</summary>\n\n```\n'
               cat ksun-out/lkm-symbol-check.txt
