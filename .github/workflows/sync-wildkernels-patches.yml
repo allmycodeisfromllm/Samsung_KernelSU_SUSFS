@@ -29,8 +29,9 @@ permissions:
   contents: write
   pull-requests: write
 
-# Never touches the Actions cache, so it gets no cache access: only a556b.yml's and
-# lkm-test.yml's toolchain-cache jobs may write the Kleaf toolchain entry.
+# Uses no cache, so it gets no cache access. A workflow without cache-mode may write the
+# Actions cache on scheduled and dispatched runs, and the Kleaf toolchain entry is meant to
+# be written only by the toolchain-cache jobs of a556b.yml and lkm-test.yml.
 cache-mode: none
 
 concurrency:

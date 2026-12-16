@@ -236,8 +236,9 @@ jobs:
 
       - name: Kleaf toolchain
         id: toolchain
-        # bounded so a stalled transfer cannot run up larger-runner minutes (a download takes ~7)
-        timeout-minutes: 30
+        # on hosted runners bounded so a stalled transfer cannot run up larger-runner minutes (a
+        # download takes ~7); the self-hosted runner keeps the job's own limit
+        timeout-minutes: ${{ inputs.runner == 'local' && 300 || 30 }}
         uses: ./.github/actions/a556b/toolchain
         with:
           cache: ${{ inputs.runner == 'local' && 'none' || 'restore' }}
@@ -401,23 +402,26 @@ jobs:
     # (toolchain-cache) is skipped, and the implicit success() would skip the release too.
     if: ${{ !cancelled() && needs.build.result == 'success' && inputs.release_type != 'Actions' }}
     needs: build
+    # The only job with a write token: its actions are pinned like toolchain-cache's, and only
+    # the two gh steps get the token in their environment.
     permissions:
       contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
+    cache-mode: none
     steps:
       - name: Checkout builder
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
 
       - name: Download AnyKernel3 artifact
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: '*-AnyKernel3'
           path: ./downloaded-artifacts
 
       - name: Next tag
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           LATEST_TAG=$(gh api "repos/${{ github.repository }}/tags" --jq '.[0].name' 2>/dev/null || echo "")
           [ -n "$LATEST_TAG" ] || LATEST_TAG="v1.0-r0"
@@ -463,6 +467,8 @@ jobs:
           } > release_body.md
 
       - name: Zip and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           shopt -s nullglob
           for dir in ./downloaded-artifacts/*-AnyKernel3/; do

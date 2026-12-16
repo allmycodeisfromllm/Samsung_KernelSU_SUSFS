@@ -172,8 +172,9 @@ jobs:
 
       - name: Kleaf toolchain
         id: toolchain
-        # bounded so a stalled transfer cannot run up larger-runner minutes (a download takes ~7)
-        timeout-minutes: 30
+        # on hosted runners bounded so a stalled transfer cannot run up larger-runner minutes (a
+        # download takes ~7); the self-hosted runner keeps the job's own limit
+        timeout-minutes: ${{ inputs.runner == 'local' && 300 || 30 }}
         uses: ./.github/actions/a556b/toolchain
         with:
           cache: ${{ inputs.runner == 'local' && 'none' || 'restore' }}

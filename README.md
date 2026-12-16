@@ -10,7 +10,7 @@ everything of ours lives in separate files so `git merge upstream/main` stays co
 | --- | --- |
 | `.github/workflows/a556b.yml` | the build: *Run workflow* with the source ref, features, LTO and `runner` = `github` or `local` (self-hosted runner in the Droidspaces container) |
 | `.github/actions/a556b/source` | materialise the source tree, move `projects/` beside `kernel/`, add `WORKSPACE`, apply `patches/a556b`, pin `BUILD_NUMBER` to the source tag |
-| `.github/actions/a556b/toolchain` + `toolchain/manifest.tsv` | the AOSP Kleaf build system and prebuilts (clang-r487747c, build-tools, bazel, jdk11, sysroots) as pinned gitiles tarballs; on GitHub-hosted runners kept in the Actions cache, which only the workflows' `toolchain-cache` job may write |
+| `.github/actions/a556b/toolchain` + `toolchain/manifest.tsv` | the AOSP Kleaf build system and prebuilts (clang-r487747c, build-tools, bazel, jdk11, sysroots) as pinned gitiles tarballs; on GitHub-hosted runners restored from the Actions cache, which the build jobs can only read and the `toolchain-cache` jobs fill |
 | `.github/actions/a556b/{build,ak3zip-prep,...}` | Bazel build of `//projects/s5e8845:s5e8845_user`, AnyKernel3 packaging, naming |
 | `patches/a556b/` | the small source edits WildKernels carry on their `SM-A556B-Oneui7` branch (include reorders the SUSFS patch needs) |
 | `scripts/build-locally.sh` | the same sequence without Actions, for a shell in the container |
@@ -19,9 +19,12 @@ everything of ours lives in separate files so `git merge upstream/main` stays co
 | `.github/runner/` | job-started gate for the shared self-hosted runner |
 
 Branches: `main` mirrors upstream, `a556b` is ours. Upstream's `main.yml` (the 63-device matrix)
-is disabled in this fork. Flash the `*-AnyKernel3.zip` artifact with the KernelSU-Next manager
-or a custom recovery; `vendor_boot`, `init_boot`, `vendor_dlkm` and `dtbo` stay stock. Droidspaces
-works without PID/CPU limits (those options would change the stock-module ABI), and SUSFS'
+is disabled in this fork. Keep it disabled: its jobs set no `cache-mode`, so they could write the
+Kleaf toolchain entry in the Actions cache, which only the `toolchain-cache` jobs are meant to fill.
+A workflow that a sync merges in from upstream has the same access unless it sets `cache-mode`.
+Flash the `*-AnyKernel3.zip` artifact with the KernelSU-Next manager or a custom recovery;
+`vendor_boot`, `init_boot`, `vendor_dlkm` and `dtbo` stay stock. Droidspaces works without
+PID/CPU limits (those options would change the stock-module ABI), and SUSFS'
 "hide sus mounts for all processes" must stay off for containers to boot.
 
 ---

@@ -8,7 +8,8 @@ description: >
 inputs:
   cache:
     description: >
-      none: no Actions cache (the self-hosted runner keeps the toolchain on disk).
+      none: no Actions cache (self-hosted runner); the download is skipped only when
+      $CONFIG already holds the toolchain for this manifest.
       restore: take the toolchain from the Actions cache when it holds this manifest, else
       download it; never writes the cache. fill: make sure the Actions cache holds it, by
       looking it up and, only on a miss, downloading, checking and saving it. fill is for
