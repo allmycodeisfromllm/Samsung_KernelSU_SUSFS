@@ -15,6 +15,8 @@
 #   BAZEL_FLAGS   extra bazel build flags                                [--config=local --make_jobs=<n>]
 #   KSUN SUSFS NOMOUNT BBG UNICODEFIX DROIDSPACE MACVLAN NTSYNC BBRV3 IPV6_NAT TTL OPTIMIZATION
 #                 feature switches, "true"/"false"                       [all true]
+#   USB_LOCKSCREEN "true": CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION, plus the five vendor_boot USB
+#                 modules checked against stock in $OUT (actions/a556b/usb-modules)   [false]
 #   OUT           where the AnyKernel3 zip and Image are copied          [$WS/dist]
 set -euo pipefail
 
@@ -28,6 +30,7 @@ OUT=${OUT:-$WS/dist}
 for v in KSUN SUSFS NOMOUNT BBG UNICODEFIX DROIDSPACE MACVLAN NTSYNC BBRV3 IPV6_NAT TTL OPTIMIZATION; do
   eval ": \${$v:=true}"
 done
+USB_LOCKSCREEN=${USB_LOCKSCREEN:-false}
 JOBS=$(( $(nproc) > 2 ? $(nproc) - 2 : 1 ))
 BAZEL_FLAGS=${BAZEL_FLAGS-"--config=local --make_jobs=$JOBS"}
 
@@ -188,6 +191,9 @@ if [ "$DROIDSPACE" = true ]; then
   done
   if [ "$MACVLAN" = true ]; then step "MACVLAN (actions/a556b/extras)"; cfg --enable CONFIG_MACVLAN; fi
 fi
+if [ "$USB_LOCKSCREEN" = true ]; then
+  step "USB on the lock screen (actions/a556b/extras)"; cfg --enable CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION
+fi
 
 if [ "$NTSYNC" = true ]; then
   step "ntsync (actions/ntsync)"
@@ -330,5 +336,20 @@ fi
 "$ANYKERNEL3/pack.sh" "$ANYKERNEL3/Image" "$OUT/$NAME-AnyKernel3.zip"
 cp -L "$ANYKERNEL3/Image" "$OUT/$NAME-Image"
 cp "$WS/ikconfig.txt" "$OUT/$NAME-ikconfig.txt"
+if [ "$USB_LOCKSCREEN" = true ]; then
+  # actions/a556b/usb-modules: the five modules for vendor_boot's dlkm ramdisk, checked against stock
+  step "USB lock-screen modules"
+  grep -qx 'CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION=y' "$WS/ikconfig.txt" || { echo "the option is not in the built config"; exit 1; }
+  KB=$CONFIG/bazel-bin/projects/s5e8845/s5e8845_user U=$OUT/$NAME-USB-lockscreen-modules
+  rm -rf "$U"; mkdir -p "$U"
+  for m in drivers/usb/notify/usb_notify_layer.ko drivers/usb/notify/usb_notifier.ko \
+           drivers/usb/typec/manager/usb_typec_manager.ko drivers/usb/typec/sm/sm5714/pdic_sm5714.ko \
+           drivers/usb/typec/slsi/s2mf301/pdic_s2mf301.ko; do
+    cp -L "$KB/$m" "$U/"
+  done
+  (cd "$U" && sha256sum -- *.ko > SHA256SUMS)
+  A=$BUILDER/.github/actions/a556b/usb-modules
+  python3 -I "$A/ko_abi.py" check "$A/stock-A556BXXSABYI1.json" "$U" | tee "$U/abi-check.txt"
+fi
 step "done: $OUT/$NAME-AnyKernel3.zip"
 ls -la "$OUT"

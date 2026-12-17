@@ -21,6 +21,12 @@ name: Build A556B kernel
 # slot _a (or no slot); vbmeta, init_boot, vendor_boot, vendor_dlkm and dtbo stay stock.
 # The artifact is the zip itself (gh run download would unpack it, see the README).
 #
+# usb_lockscreen turns off Samsung's lock-screen USB restriction with
+# CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION. The restriction lives only in five modules the phone
+# loads from vendor_boot, not in the kernel the zip carries, so they come as a separate artifact,
+# checked against the stock modules they replace (.github/actions/a556b/usb-modules); they go into
+# vendor_boot's dlkm ramdisk.
+#
 # On GitHub-hosted runners the Kleaf toolchain (1.7 GB compressed) comes from the
 # repository's Actions cache instead of a 7-minute googlesource download. The build job
 # pipes third-party scripts into bash (KernelSU-Next, SUSFS, NoMount, BBG), so it may only
@@ -118,6 +124,10 @@ on:
         description: WildKernels optimization patches
         type: boolean
         default: true
+      usb_lockscreen:
+        description: USB data on the lock screen (CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION) - also builds the five vendor_boot USB modules, checked against stock, as their own artifact; the zip's kernel only differs in its embedded config
+        type: boolean
+        default: false
       clean:
         description: local runner only, throw away the Bazel output of the previous build first
         type: boolean
@@ -285,6 +295,7 @@ jobs:
         uses: ./.github/actions/a556b/extras
         with:
           macvlan: ${{ inputs.droidspace && inputs.macvlan }}
+          usb_lockscreen: ${{ inputs.usb_lockscreen }}
 
       - name: Add ntsync
         if: inputs.ntsync
@@ -365,6 +376,27 @@ jobs:
             ./ikconfig.txt
           if-no-files-found: error
 
+      - name: USB lock-screen modules
+        id: usb
+        if: inputs.usb_lockscreen
+        uses: ./.github/actions/a556b/usb-modules
+
+      # a failed check still uploads the modules (for a look, never for flashing) under a name that says so
+      - name: Upload USB lock-screen modules
+        id: usb_upload
+        if: inputs.usb_lockscreen && steps.usb.outputs.dir != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ env.FILE_NAME }}-USB-lockscreen-modules${{ steps.usb.outputs.result != 'PASS' && '-CHECK-FAILED' || '' }}
+          path: ${{ steps.usb.outputs.dir }}
+          if-no-files-found: error
+
+      - name: Stop on a failed USB module check
+        if: inputs.usb_lockscreen && steps.usb.outputs.result != 'PASS'
+        run: |
+          echo "::error::the USB lock-screen modules are not drop-in replacements for the stock ones (abi-check.txt in their artifact)"
+          exit 1
+
       - name: Collect patch rejects
         if: ${{ always() }}
         run: |
@@ -409,10 +441,14 @@ jobs:
             if [ -n "${AK3_ZIP:-}" ] && [ -f "$AK3_ZIP" ]; then
               echo "- zip: ${AK3_ZIP##*/}, $(stat -c %s "$AK3_ZIP") bytes, sha256 \`$(sha256sum "$AK3_ZIP" | cut -d' ' -f1)\`, artifact: ${AK3_ARTIFACT_URL:-not uploaded}"
             fi
+            if [ -f usb-modules/abi-check.txt ]; then
+              echo "- USB lock-screen modules (for vendor_boot): $(tail -n1 usb-modules/abi-check.txt), artifact: ${USB_ARTIFACT_URL:-not uploaded}"
+            fi
             if [ -f patch-rejects/index.txt ]; then echo "- rejected hunks:"; sed 's/^/  - /' patch-rejects/index.txt; fi
           } >> "$GITHUB_STEP_SUMMARY"
         env:
           AK3_ARTIFACT_URL: ${{ steps.ak3_upload.outputs.artifact-url }}
+          USB_ARTIFACT_URL: ${{ steps.usb_upload.outputs.artifact-url }}
 
   release:
     runs-on: ubuntu-latest

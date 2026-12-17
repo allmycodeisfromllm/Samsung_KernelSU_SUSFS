@@ -5,6 +5,12 @@ inputs:
     description: enable CONFIG_MACVLAN (Droidspaces' docs recommend it for macvlan networking, WildKernels leave it out)
     required: false
     default: 'true'
+  usb_lockscreen:
+    description: >
+      enable CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION, Samsung's switch for USB data on the lock screen
+      (One UI 7 and later); it only changes five modules the phone loads from vendor_boot
+    required: false
+    default: 'false'
 
 runs:
   using: composite
@@ -16,3 +22,12 @@ runs:
         # include/linux/if_macvlan.h only switches inline helpers on CONFIG_MACVLAN, no exported
         # struct changes, so stock vendor modules keep loading.
         "$COMMON/scripts/config" --file "$GKI_DEFCONFIG" --enable CONFIG_MACVLAN
+
+    - name: USB on the lock screen
+      if: inputs.usb_lockscreen == 'true'
+      shell: bash
+      run: |
+        # Every use of the option is in usb_notify_layer, usb_notifier, usb_typec_manager, pdic_sm5714
+        # and pdic_s2mf301, modules that come from vendor_boot; in the Image only the embedded config
+        # changes. The usb-modules action collects them after the build and checks them against stock.
+        "$COMMON/scripts/config" --file "$GKI_DEFCONFIG" --enable CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION

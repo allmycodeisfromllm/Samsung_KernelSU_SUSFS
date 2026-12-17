@@ -1,0 +1,71 @@
+name: USB lock-screen modules
+description: >
+  collect Samsung's five USB modules from a build with CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION and
+  check that they are drop-in replacements for the stock ones in vendor_boot's dlkm ramdisk
+
+# One UI 7's lock-screen USB restriction (the module blocks USB host and, once Android writes state 2
+# to /sys/class/usb_notify/usb_control/usb_sl, USB data altogether) exists only in these modules. The
+# phone loads them from vendor_boot in the first stage of the boot, where a module that fails to load
+# stops the boot: ko_abi.py compares their imports, exports (with CRCs), struct module size and
+# depends/alias against the stock modules of the firmware the reference was made from. To make a
+# reference for other firmware, extract its vendor_boot dlkm ramdisk and run
+#   python3 -I ko_abi.py dump <dlkm>/lib/modules usb_notify_layer usb_notifier usb_typec_manager \
+#     pdic_sm5714 pdic_s2mf301 --scan <vendor_dlkm modules> --note "<firmware> ..." > stock-<firmware>.json
+
+outputs:
+  dir:
+    description: folder with the five modules, abi-check.txt, SHA256SUMS and README.txt
+    value: ${{ steps.collect.outputs.dir }}
+  result:
+    description: PASS or FAIL of the check against the stock modules
+    value: ${{ steps.collect.outputs.result }}
+
+runs:
+  using: composite
+  steps:
+    - name: collect and check the modules
+      id: collect
+      shell: bash
+      env:
+        REFERENCE: stock-A556BXXSABYI1.json
+      run: |
+        set -euo pipefail
+        # the option must be in the config the Image, and so every module, was built with
+        if ! grep -qx 'CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION=y' "$GITHUB_WORKSPACE/ikconfig.txt"; then
+          echo "::error::CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION=y is not in the built kernel's config"
+          exit 1
+        fi
+        cd "$CONFIG"
+        KB=bazel-bin/projects/s5e8845/s5e8845_user
+        [ -d "$KB" ] || KB=$(find out/bazel/output_user_root -type d -path '*/bin/projects/s5e8845/s5e8845_user' 2>/dev/null | head -n1)
+        D="$GITHUB_WORKSPACE/usb-modules"
+        rm -rf "$D"; mkdir -p "$D"
+        # Kleaf's module_outs keep their source path; like the stock ones they are stripped and unsigned
+        for m in drivers/usb/notify/usb_notify_layer.ko drivers/usb/notify/usb_notifier.ko \
+                 drivers/usb/typec/manager/usb_typec_manager.ko drivers/usb/typec/sm/sm5714/pdic_sm5714.ko \
+                 drivers/usb/typec/slsi/s2mf301/pdic_s2mf301.ko; do
+          cp -L "$KB/$m" "$D/"
+        done
+        (cd "$D" && sha256sum -- *.ko > SHA256SUMS && cat SHA256SUMS)
+        rc=0
+        python3 -I "$GITHUB_ACTION_PATH/ko_abi.py" check "$GITHUB_ACTION_PATH/$REFERENCE" "$D" > "$D/abi-check.txt" || rc=$?
+        cat "$D/abi-check.txt"
+        [ "$rc" -le 1 ] || { echo "::error::ko_abi.py could not run the check (exit $rc)"; exit 1; }
+        result=PASS; [ "$rc" = 0 ] || result=FAIL
+        cat > "$D/README.txt" <<EOF
+        SM-A556B: Samsung's lock-screen USB restriction switched off (CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION=y)
+        Built by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+        from allmycodeisfromllm/A556B-source ${SOURCE_TAG:-?} (${SOURCE_SHA:-?}), kernel ${FILE_NAME:-?}
+
+        These five modules replace the same-named stock modules in the "dlkm" vendor ramdisk of
+        vendor_boot (lib/modules/). They are not part of the AnyKernel3 zip, which writes boot_a only,
+        and they do not belong in vendor_dlkm.
+
+        Check against the stock modules ($REFERENCE): $result
+        abi-check.txt has the details: imports and exports with their CRCs, struct module size,
+        depends and alias. PASS means neither the kernel nor the other stock modules can tell them
+        from Samsung's. A module that fails to load in vendor_boot's first stage stops the boot, so
+        keep a copy of the vendor_boot image you change: flashing it back undoes the change.
+        EOF
+        echo "dir=$D" >> "$GITHUB_OUTPUT"
+        echo "result=$result" >> "$GITHUB_OUTPUT"

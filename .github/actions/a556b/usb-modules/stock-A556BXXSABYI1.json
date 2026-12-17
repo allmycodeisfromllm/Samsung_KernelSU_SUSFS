@@ -1,0 +1,1465 @@
+{
+ "modules": {
+  "pdic_s2mf301": {
+   "exports": {
+    "s2mf301_rprd_mode_change": [
+     "0x0f2e8234",
+     ""
+    ]
+   },
+   "importers": {
+    "s2mf301_rprd_mode_change": []
+   },
+   "imports": {
+    "__const_udelay": "0xeae3dfd6",
+    "__init_swait_queue_head": "0x608741b5",
+    "__msecs_to_jiffies": "0x7f02188f",
+    "__mutex_init": "0xa571f6b0",
+    "__pm_relax": "0x1aa68695",
+    "__pm_stay_awake": "0xe186a5ce",
+    "__stack_chk_fail": "0xc2c193d2",
+    "_dev_err": "0xf27ed00b",
+    "_dev_info": "0xef3cb484",
+    "_printk": "0x92997ed8",
+    "alarm_cancel": "0x536e1fa7",
+    "alarm_init": "0x1fbe3658",
+    "alarm_start": "0x111d2777",
+    "alloc_workqueue": "0x49cd25ed",
+    "cancel_delayed_work": "0xda571594",
+    "cancel_delayed_work_sync": "0xf8beca97",
+    "complete": "0xa6257a2f",
+    "delayed_work_timer_fn": "0x253af43d",
+    "device_set_wakeup_capable": "0x490c3055",
+    "device_wakeup_enable": "0x088b197f",
+    "devm_regulator_get": "0x12d1b352",
+    "disable_irq": "0x3ce4ca6f",
+    "enable_irq": "0xfcec0987",
+    "fortify_panic": "0xcbd4898c",
+    "free_irq": "0xc1514a3b",
+    "get_otg_notify": "0x435c25b6",
+    "gpio_free": "0xfe990052",
+    "gpio_request": "0x47229b5c",
+    "gpio_to_desc": "0x0ec43f6f",
+    "gpiod_direction_input": "0xff3802dc",
+    "gpiod_direction_output_raw": "0x1aadfa2a",
+    "gpiod_get_raw_value": "0xe7edce8c",
+    "gpiod_to_irq": "0xe46623a3",
+    "i2c_del_driver": "0xfee5be94",
+    "i2c_register_driver": "0x50f5d94e",
+    "i2c_smbus_read_byte_data": "0x3e83308c",
+    "i2c_smbus_read_i2c_block_data": "0xefa71d91",
+    "i2c_smbus_write_byte_data": "0xb16b9653",
+    "i2c_smbus_write_i2c_block_data": "0x4104632b",
+    "inc_hw_param": "0x112a8b23",
+    "init_timer_key": "0x79cf5987",
+    "irq_set_irq_wake": "0xce2840e7",
+    "is_blocked": "0x8d028d51",
+    "is_lpcharge_pdic_param": "0x29e2b80f",
+    "kfree": "0x037a0cba",
+    "kmalloc_caches": "0x0f15b38a",
+    "kmalloc_trace": "0xb78e7543",
+    "ktime_get": "0xb43f9365",
+    "ktime_get_real_ts64": "0x9ec6ca96",
+    "ktime_get_with_offset": "0xc4f0da12",
+    "memset": "0xdcb764ad",
+    "module_layout": "0xea759d7f",
+    "msleep": "0xf9a482f9",
+    "muic_pdic_notifier_register": "0xe3c36145",
+    "mutex_lock": "0xd5977bfb",
+    "mutex_unlock": "0xed55cabd",
+    "of_find_property": "0xe35274a3",
+    "of_get_named_gpio_flags": "0xb9ab15e7",
+    "pdic_event_work": "0xb44150d7",
+    "pdic_misc_exit": "0x434e2a92",
+    "pdic_register_switch_device": "0x95a5e27d",
+    "power_supply_get_by_name": "0x60e98d99",
+    "power_supply_get_drvdata": "0xcf81c81f",
+    "power_supply_register": "0x3a0d6aeb",
+    "power_supply_set_property": "0x54344be5",
+    "printk_usb": "0x65270e3c",
+    "queue_delayed_work_on": "0xbf57e89e",
+    "regulator_disable": "0x8b37c47c",
+    "regulator_enable": "0xe8decd2e",
+    "request_threaded_irq": "0x92d5838e",
+    "s2mf301_pm_water_init": "0x8baedb16",
+    "s2mf301_pm_water_irq_init": "0xbfb9d2c0",
+    "send_otg_notify": "0xb129d3db",
+    "sprintf": "0x3c3ff9fd",
+    "store_usblog_notify": "0x64853d2f",
+    "strnlen": "0xa916b694",
+    "system_wq": "0x2d3385d3",
+    "typec_init": "0x2243c257",
+    "typec_set_pwr_opmode": "0xff8dc427",
+    "typec_set_pwr_role": "0x2ceb5865",
+    "typec_unregister_port": "0x2be254c6",
+    "usbpd_cancel_policy_work": "0xe872a90a",
+    "usbpd_init": "0x8381fca1",
+    "usbpd_kick_policy_work": "0x449a9976",
+    "usbpd_manager_acc_detach": "0xf440b8a0",
+    "usbpd_manager_acc_handler_cancel": "0x047cb099",
+    "usbpd_manager_command_to_policy": "0x662e0509",
+    "usbpd_manager_plug_detach": "0x9246d240",
+    "usbpd_manager_psy_init": "0xcb4d787c",
+    "usbpd_manager_set_analog_audio": "0x7529e049",
+    "usbpd_manager_vbus_turn_on_ctrl": "0xd3b87758",
+    "usbpd_policy_reset": "0x94df40ad",
+    "usbpd_receive_msg": "0x601a695d",
+    "usbpd_reinit": "0xcbe550ee",
+    "usbpd_rx_hard_reset": "0x00bceb3e",
+    "usbpd_rx_soft_reset": "0x6e65cfd6",
+    "usbpd_set_ops": "0x7d6ef191",
+    "usbpd_timer1_start": "0x2a582860",
+    "usleep_range_state": "0xc3055d20",
+    "wait_for_completion_timeout": "0x4a3ad70e",
+    "wakeup_source_register": "0x8be45c3b",
+    "wakeup_source_unregister": "0xb511937b"
+   },
+   "modinfo": {
+    "alias": [
+     "i2c:usbpd-s2mf301"
+    ],
+    "depends": [
+     "usb_notify_layer,s2m_pdic_notifier_module,pdic_notifier_module,common_muic,s2mf301_pmeter"
+    ],
+    "import_ns": [],
+    "license": [
+     "GPL"
+    ],
+    "name": [
+     "pdic_s2mf301"
+    ],
+    "softdep": [
+     "pre: muic_s2mf301"
+    ]
+   },
+   "this_module_size": 1088,
+   "undefined": [
+    "__const_udelay",
+    "__init_swait_queue_head",
+    "__msecs_to_jiffies",
+    "__mutex_init",
+    "__pm_relax",
+    "__pm_stay_awake",
+    "__stack_chk_fail",
+    "_dev_err",
+    "_dev_info",
+    "_printk",
+    "alarm_cancel",
+    "alarm_init",
+    "alarm_start",
+    "alloc_workqueue",
+    "cancel_delayed_work",
+    "cancel_delayed_work_sync",
+    "complete",
+    "delayed_work_timer_fn",
+    "device_set_wakeup_capable",
+    "device_wakeup_enable",
+    "devm_regulator_get",
+    "disable_irq",
+    "enable_irq",
+    "fortify_panic",
+    "free_irq",
+    "get_otg_notify",
+    "gpio_free",
+    "gpio_request",
+    "gpio_to_desc",
+    "gpiod_direction_input",
+    "gpiod_direction_output_raw",
+    "gpiod_get_raw_value",
+    "gpiod_to_irq",
+    "i2c_del_driver",
+    "i2c_register_driver",
+    "i2c_smbus_read_byte_data",
+    "i2c_smbus_read_i2c_block_data",
+    "i2c_smbus_write_byte_data",
+    "i2c_smbus_write_i2c_block_data",
+    "inc_hw_param",
+    "init_timer_key",
+    "irq_set_irq_wake",
+    "is_blocked",
+    "is_lpcharge_pdic_param",
+    "kfree",
+    "kmalloc_caches",
+    "kmalloc_trace",
+    "ktime_get",
+    "ktime_get_real_ts64",
+    "ktime_get_with_offset",
+    "memset",
+    "msleep",
+    "muic_pdic_notifier_register",
+    "mutex_lock",
+    "mutex_unlock",
+    "of_find_property",
+    "of_get_named_gpio_flags",
+    "pdic_event_work",
+    "pdic_misc_exit",
+    "pdic_register_switch_device",
+    "power_supply_get_by_name",
+    "power_supply_get_drvdata",
+    "power_supply_register",
+    "power_supply_set_property",
+    "printk_usb",
+    "queue_delayed_work_on",
+    "regulator_disable",
+    "regulator_enable",
+    "request_threaded_irq",
+    "s2mf301_pm_water_init",
+    "s2mf301_pm_water_irq_init",
+    "send_otg_notify",
+    "sprintf",
+    "store_usblog_notify",
+    "strnlen",
+    "system_wq",
+    "typec_init",
+    "typec_set_pwr_opmode",
+    "typec_set_pwr_role",
+    "typec_unregister_port",
+    "usbpd_cancel_policy_work",
+    "usbpd_init",
+    "usbpd_kick_policy_work",
+    "usbpd_manager_acc_detach",
+    "usbpd_manager_acc_handler_cancel",
+    "usbpd_manager_command_to_policy",
+    "usbpd_manager_plug_detach",
+    "usbpd_manager_psy_init",
+    "usbpd_manager_set_analog_audio",
+    "usbpd_manager_vbus_turn_on_ctrl",
+    "usbpd_policy_reset",
+    "usbpd_receive_msg",
+    "usbpd_reinit",
+    "usbpd_rx_hard_reset",
+    "usbpd_rx_soft_reset",
+    "usbpd_set_ops",
+    "usbpd_timer1_start",
+    "usleep_range_state",
+    "wait_for_completion_timeout",
+    "wakeup_source_register",
+    "wakeup_source_unregister"
+   ],
+   "vermagic_flags": "SMP preempt mod_unload modversions aarch64"
+  },
+  "pdic_sm5714": {
+   "exports": {
+    "sm5714_JIGON": [
+     "0xafc4e336",
+     ""
+    ],
+    "sm5714_cc_control_command": [
+     "0x235e5b0e",
+     ""
+    ],
+    "sm5714_request_default_power_src": [
+     "0x87174355",
+     ""
+    ],
+    "sm5714_usbpd_check_fled_state": [
+     "0x2a491f98",
+     ""
+    ]
+   },
+   "importers": {
+    "sm5714_JIGON": [],
+    "sm5714_cc_control_command": [],
+    "sm5714_request_default_power_src": [
+     "leds-sm5714-fled"
+    ],
+    "sm5714_usbpd_check_fled_state": [
+     "leds-sm5714-fled"
+    ]
+   },
+   "imports": {
+    "__init_swait_queue_head": "0x608741b5",
+    "__init_waitqueue_head": "0xd9a5ea54",
+    "__msecs_to_jiffies": "0x7f02188f",
+    "__mutex_init": "0xa571f6b0",
+    "__pm_relax": "0x1aa68695",
+    "__pm_stay_awake": "0xe186a5ce",
+    "__stack_chk_fail": "0xc2c193d2",
+    "__wake_up": "0xe2964344",
+    "_dev_err": "0xf27ed00b",
+    "_dev_info": "0xef3cb484",
+    "_printk": "0x92997ed8",
+    "alloc_workqueue": "0x49cd25ed",
+    "cancel_delayed_work": "0xda571594",
+    "cancel_delayed_work_sync": "0xf8beca97",
+    "complete": "0xa6257a2f",
+    "delayed_work_timer_fn": "0x253af43d",
+    "device_set_wakeup_capable": "0x490c3055",
+    "device_wakeup_enable": "0x088b197f",
+    "finish_wait": "0x92540fbf",
+    "free_irq": "0xc1514a3b",
+    "get_checksum": "0x752c55c9",
+    "get_data_size": "0xaa412d51",
+    "get_otg_notify": "0x435c25b6",
+    "get_pdic_device": "0x7dd614d7",
+    "gpio_free": "0xfe990052",
+    "gpio_request": "0x47229b5c",
+    "gpio_to_desc": "0x0ec43f6f",
+    "gpiod_direction_input": "0xff3802dc",
+    "gpiod_get_raw_value": "0xe7edce8c",
+    "gpiod_set_raw_value": "0x8dae9ed0",
+    "gpiod_to_irq": "0xe46623a3",
+    "i2c_del_driver": "0xfee5be94",
+    "i2c_register_driver": "0x50f5d94e",
+    "i2c_smbus_read_byte_data": "0x3e83308c",
+    "i2c_smbus_read_i2c_block_data": "0xefa71d91",
+    "i2c_smbus_write_byte_data": "0xb16b9653",
+    "i2c_smbus_write_i2c_block_data": "0x4104632b",
+    "inc_hw_param": "0x112a8b23",
+    "init_timer_key": "0x79cf5987",
+    "init_wait_entry": "0xfe487975",
+    "irq_set_irq_wake": "0xce2840e7",
+    "is_factory_mode_pdic_param": "0xd73a5a72",
+    "is_lpcharge_pdic_param": "0x29e2b80f",
+    "kfree": "0x037a0cba",
+    "kmalloc_caches": "0x0f15b38a",
+    "kmalloc_trace": "0xb78e7543",
+    "module_layout": "0xea759d7f",
+    "msleep": "0xf9a482f9",
+    "mutex_lock": "0xd5977bfb",
+    "mutex_unlock": "0xed55cabd",
+    "of_find_compatible_node": "0x3d6e4570",
+    "of_find_node_by_name": "0xc473e973",
+    "of_find_property": "0xe35274a3",
+    "of_get_named_gpio_flags": "0xb9ab15e7",
+    "of_property_read_variable_u32_array": "0x94a3f9c7",
+    "pdic_core_register_chip": "0x6c39c734",
+    "pdic_event_dest_string": "0xfe85e84c",
+    "pdic_event_id_string": "0x71268ecd",
+    "pdic_misc_exit": "0x434e2a92",
+    "pdic_misc_init": "0x743b8506",
+    "pdic_notifier_notify": "0x4ffccebf",
+    "pdic_register_switch_device": "0x95a5e27d",
+    "pdic_send_dock_intent": "0x8d8d55a4",
+    "pdic_send_dock_uevent": "0x8d07f3f6",
+    "pdic_usbstatus_string": "0xe979801d",
+    "power_supply_get_by_name": "0x60e98d99",
+    "power_supply_put": "0x5d2d21f4",
+    "prepare_to_wait_event": "0x8c26d495",
+    "printk_usb": "0x65270e3c",
+    "queue_delayed_work_on": "0xbf57e89e",
+    "queue_work_on": "0x732ac580",
+    "register_usbpd": "0xfcf2363f",
+    "request_threaded_irq": "0x92d5838e",
+    "schedule_timeout": "0x8ddd8aad",
+    "send_otg_notify": "0xb129d3db",
+    "set_endian": "0x152ac01e",
+    "set_msg_header": "0xbbcf39fb",
+    "set_sec_uvdm_header": "0x92e08648",
+    "set_sec_uvdm_rx_header": "0xda4b3cfc",
+    "set_sec_uvdm_tx_header": "0xe6ffe864",
+    "set_sec_uvdm_tx_tailer": "0xeba2b203",
+    "set_uvdm_header": "0x59adfe33",
+    "set_uvdmset_count": "0x019c3ab0",
+    "sm5714_charger_oper_en_factory_mode": "0xce029f25",
+    "sprintf": "0x3c3ff9fd",
+    "sscanf": "0xbcab6ee6",
+    "store_usblog_notify": "0x64853d2f",
+    "system_wq": "0x2d3385d3",
+    "typec_get_drvdata": "0xf97fc2d7",
+    "typec_register_partner": "0xb6bd1071",
+    "typec_register_port": "0xc278a2d2",
+    "typec_set_data_role": "0x9c7b0769",
+    "typec_set_pwr_opmode": "0xff8dc427",
+    "typec_set_pwr_role": "0x2ceb5865",
+    "typec_unregister_partner": "0xed5bd3c5",
+    "typec_unregister_port": "0x2be254c6",
+    "usb_external_notify_register": "0x23ab602f",
+    "usb_restart_host_mode": "0xee21ed34",
+    "usleep_range_state": "0xc3055d20",
+    "vbus_notifier_handle": "0xe546a547",
+    "wait_for_completion_timeout": "0x4a3ad70e",
+    "wakeup_source_register": "0x8be45c3b"
+   },
+   "modinfo": {
+    "alias": [
+     "i2c:usbpd-sm5714"
+    ],
+    "depends": [
+     "usb_notify_layer,pdic_notifier_module,sm5714-charger,if_cb_manager,vbus_notifier"
+    ],
+    "import_ns": [],
+    "license": [
+     "GPL"
+    ],
+    "name": [
+     "pdic_sm5714"
+    ],
+    "softdep": []
+   },
+   "this_module_size": 1088,
+   "undefined": [
+    "__init_swait_queue_head",
+    "__init_waitqueue_head",
+    "__msecs_to_jiffies",
+    "__mutex_init",
+    "__pm_relax",
+    "__pm_stay_awake",
+    "__stack_chk_fail",
+    "__wake_up",
+    "_dev_err",
+    "_dev_info",
+    "_printk",
+    "alloc_workqueue",
+    "cancel_delayed_work",
+    "cancel_delayed_work_sync",
+    "complete",
+    "delayed_work_timer_fn",
+    "device_set_wakeup_capable",
+    "device_wakeup_enable",
+    "finish_wait",
+    "free_irq",
+    "get_checksum",
+    "get_data_size",
+    "get_otg_notify",
+    "get_pdic_device",
+    "gpio_free",
+    "gpio_request",
+    "gpio_to_desc",
+    "gpiod_direction_input",
+    "gpiod_get_raw_value",
+    "gpiod_set_raw_value",
+    "gpiod_to_irq",
+    "i2c_del_driver",
+    "i2c_register_driver",
+    "i2c_smbus_read_byte_data",
+    "i2c_smbus_read_i2c_block_data",
+    "i2c_smbus_write_byte_data",
+    "i2c_smbus_write_i2c_block_data",
+    "inc_hw_param",
+    "init_timer_key",
+    "init_wait_entry",
+    "irq_set_irq_wake",
+    "is_factory_mode_pdic_param",
+    "is_lpcharge_pdic_param",
+    "kfree",
+    "kmalloc_caches",
+    "kmalloc_trace",
+    "msleep",
+    "mutex_lock",
+    "mutex_unlock",
+    "of_find_compatible_node",
+    "of_find_node_by_name",
+    "of_find_property",
+    "of_get_named_gpio_flags",
+    "of_property_read_variable_u32_array",
+    "pdic_core_register_chip",
+    "pdic_event_dest_string",
+    "pdic_event_id_string",
+    "pdic_misc_exit",
+    "pdic_misc_init",
+    "pdic_notifier_notify",
+    "pdic_register_switch_device",
+    "pdic_send_dock_intent",
+    "pdic_send_dock_uevent",
+    "pdic_usbstatus_string",
+    "power_supply_get_by_name",
+    "power_supply_put",
+    "prepare_to_wait_event",
+    "printk_usb",
+    "queue_delayed_work_on",
+    "queue_work_on",
+    "register_usbpd",
+    "request_threaded_irq",
+    "schedule_timeout",
+    "send_otg_notify",
+    "set_endian",
+    "set_msg_header",
+    "set_sec_uvdm_header",
+    "set_sec_uvdm_rx_header",
+    "set_sec_uvdm_tx_header",
+    "set_sec_uvdm_tx_tailer",
+    "set_uvdm_header",
+    "set_uvdmset_count",
+    "sm5714_charger_oper_en_factory_mode",
+    "sprintf",
+    "sscanf",
+    "store_usblog_notify",
+    "system_wq",
+    "typec_get_drvdata",
+    "typec_register_partner",
+    "typec_register_port",
+    "typec_set_data_role",
+    "typec_set_pwr_opmode",
+    "typec_set_pwr_role",
+    "typec_unregister_partner",
+    "typec_unregister_port",
+    "usb_external_notify_register",
+    "usb_restart_host_mode",
+    "usleep_range_state",
+    "vbus_notifier_handle",
+    "wait_for_completion_timeout",
+    "wakeup_source_register"
+   ],
+   "vermagic_flags": "SMP preempt mod_unload modversions aarch64"
+  },
+  "usb_notifier": {
+   "exports": {},
+   "importers": {},
+   "imports": {
+    "__of_parse_phandle_with_args": "0x26f40d9d",
+    "__platform_driver_register": "0x894c433a",
+    "__stack_chk_fail": "0xc2c193d2",
+    "_dev_err": "0xf27ed00b",
+    "_dev_info": "0xef3cb484",
+    "_printk": "0x92997ed8",
+    "cancel_delayed_work_sync": "0xf8beca97",
+    "delayed_work_timer_fn": "0x253af43d",
+    "devm_kmalloc": "0xd50f026e",
+    "dwc3_exynos_id_event": "0x620422a0",
+    "dwc3_exynos_vbus_event": "0x26dc27da",
+    "exynos_usbdrd_ldo_manual_control": "0x81d59531",
+    "get_otg_notify": "0x435c25b6",
+    "init_timer_key": "0x79cf5987",
+    "manager_notifier_register": "0x47109311",
+    "manager_notifier_unregister": "0x93aa88cf",
+    "module_layout": "0xea759d7f",
+    "muic_notifier_register": "0x7cbcf117",
+    "of_find_compatible_node": "0x3d6e4570",
+    "of_find_device_by_node": "0x00c0a572",
+    "of_find_node_by_name": "0xc473e973",
+    "of_find_property": "0xe35274a3",
+    "of_get_named_gpio_flags": "0xb9ab15e7",
+    "of_property_read_string": "0x000c9569",
+    "of_property_read_variable_u32_array": "0x94a3f9c7",
+    "platform_driver_unregister": "0xe1b15563",
+    "power_supply_get_by_name": "0x60e98d99",
+    "power_supply_put": "0x5d2d21f4",
+    "queue_delayed_work_on": "0xbf57e89e",
+    "regulator_disable": "0x8b37c47c",
+    "regulator_enable": "0xe8decd2e",
+    "regulator_get": "0x7bfbbb52",
+    "regulator_put": "0xe17b85db",
+    "send_otg_notify": "0xb129d3db",
+    "set_notify_data": "0x4f294995",
+    "set_otg_notify": "0xcd347cb8",
+    "system_wq": "0x2d3385d3",
+    "vbus_notifier_register": "0xd9362e5f",
+    "vbus_notifier_unregister": "0xa1e8e8ba"
+   },
+   "modinfo": {
+    "alias": [
+     "of:N*T*Csamsung,usb-notifier",
+     "of:N*T*Csamsung,usb-notifierC*"
+    ],
+    "depends": [
+     "usb_notify_layer,usb_typec_manager,common_muic,vbus_notifier,phy-exynos-usbdrd-super,dwc3-exynos-usb"
+    ],
+    "import_ns": [],
+    "license": [
+     "GPL"
+    ],
+    "name": [
+     "usb_notifier"
+    ],
+    "softdep": []
+   },
+   "this_module_size": 1088,
+   "undefined": [
+    "__of_parse_phandle_with_args",
+    "__platform_driver_register",
+    "__stack_chk_fail",
+    "_dev_err",
+    "_dev_info",
+    "_printk",
+    "cancel_delayed_work_sync",
+    "delayed_work_timer_fn",
+    "devm_kmalloc",
+    "dwc3_exynos_id_event",
+    "dwc3_exynos_vbus_event",
+    "exynos_usbdrd_ldo_manual_control",
+    "get_otg_notify",
+    "init_timer_key",
+    "manager_notifier_register",
+    "manager_notifier_unregister",
+    "muic_notifier_register",
+    "of_find_compatible_node",
+    "of_find_device_by_node",
+    "of_find_node_by_name",
+    "of_find_property",
+    "of_get_named_gpio_flags",
+    "of_property_read_string",
+    "of_property_read_variable_u32_array",
+    "platform_driver_unregister",
+    "power_supply_get_by_name",
+    "power_supply_put",
+    "queue_delayed_work_on",
+    "regulator_disable",
+    "regulator_enable",
+    "regulator_get",
+    "regulator_put",
+    "send_otg_notify",
+    "set_notify_data",
+    "set_otg_notify",
+    "system_wq",
+    "vbus_notifier_register",
+    "vbus_notifier_unregister"
+   ],
+   "vermagic_flags": "SMP preempt mod_unload modversions aarch64"
+  },
+  "usb_notify_layer": {
+   "exports": {
+    "check_new_device_added": [
+     "0xd5ec4c38",
+     ""
+    ],
+    "check_usb_restrict_lock_state": [
+     "0x9269452d",
+     ""
+    ],
+    "check_usbaudio": [
+     "0x6d31cdb3",
+     ""
+    ],
+    "check_usbgroup": [
+     "0xaab73806",
+     ""
+    ],
+    "detect_illegal_condition": [
+     "0xc508ef70",
+     ""
+    ],
+    "disconnect_unauthorized_device": [
+     "0x7894753a",
+     ""
+    ],
+    "enable_usb_notify": [
+     "0xf38d8586",
+     ""
+    ],
+    "event_string": [
+     "0x76ebd79d",
+     ""
+    ],
+    "external_notifier_init": [
+     "0xa758e600",
+     ""
+    ],
+    "find_get_booster": [
+     "0xb301ea6d",
+     ""
+    ],
+    "get_booster": [
+     "0x2615e42d",
+     ""
+    ],
+    "get_cable_type": [
+     "0x203829be",
+     ""
+    ],
+    "get_con_dev_max_speed": [
+     "0x11404e95",
+     ""
+    ],
+    "get_hw_param": [
+     "0x7e848338",
+     ""
+    ],
+    "get_notify_data": [
+     "0xf02ee4b7",
+     ""
+    ],
+    "get_otg_notify": [
+     "0x435c25b6",
+     ""
+    ],
+    "get_typec_status": [
+     "0x0c67bd46",
+     ""
+    ],
+    "get_usb_mode": [
+     "0xdeaa3542",
+     ""
+    ],
+    "host_notify_dev_register": [
+     "0xf7980998",
+     "gpl"
+    ],
+    "host_notify_dev_unregister": [
+     "0xe1aac43e",
+     "gpl"
+    ],
+    "host_state_notify": [
+     "0x73120638",
+     "gpl"
+    ],
+    "inc_hw_param": [
+     "0x112a8b23",
+     ""
+    ],
+    "inc_hw_param_host": [
+     "0xf37d40c9",
+     ""
+    ],
+    "is_blocked": [
+     "0x8d028d51",
+     ""
+    ],
+    "is_known_usbaudio": [
+     "0xf1f1efbb",
+     ""
+    ],
+    "is_snkdfp_usb_device_connected": [
+     "0x286fab13",
+     ""
+    ],
+    "is_usb_host": [
+     "0x66710da3",
+     ""
+    ],
+    "is_usbhub": [
+     "0xfd4e1296",
+     ""
+    ],
+    "printk_usb": [
+     "0x65270e3c",
+     ""
+    ],
+    "put_otg_notify": [
+     "0x9aa1ea34",
+     ""
+    ],
+    "register_booster": [
+     "0x4a75e4b1",
+     ""
+    ],
+    "register_hw_param_manager": [
+     "0xc45d2edd",
+     ""
+    ],
+    "register_ovc_func": [
+     "0xf2fa7987",
+     ""
+    ],
+    "register_usbdev_notify": [
+     "0xce2490f1",
+     ""
+    ],
+    "register_usblog_proc": [
+     "0xe0c1c881",
+     ""
+    ],
+    "send_external_notify": [
+     "0x1c8a84c7",
+     ""
+    ],
+    "send_otg_notify": [
+     "0xb129d3db",
+     ""
+    ],
+    "send_usb_audio_uevent": [
+     "0xd3752b47",
+     ""
+    ],
+    "send_usb_certi_uevent": [
+     "0xe6a738cd",
+     ""
+    ],
+    "send_usb_err_uevent": [
+     "0xcd4e5eab",
+     ""
+    ],
+    "send_usb_itracker_uevent": [
+     "0xf0675a36",
+     ""
+    ],
+    "send_usb_mdm_uevent": [
+     "0x80a6f762",
+     ""
+    ],
+    "send_usb_notify_uevent": [
+     "0xdc0aa69c",
+     ""
+    ],
+    "send_usb_restrict_uevent": [
+     "0x16acb013",
+     ""
+    ],
+    "set_con_dev_hub": [
+     "0xeab1898b",
+     ""
+    ],
+    "set_con_dev_max_speed": [
+     "0x735dea7f",
+     ""
+    ],
+    "set_lpm_charging_type_done": [
+     "0x239ea847",
+     ""
+    ],
+    "set_notify_data": [
+     "0x4f294995",
+     ""
+    ],
+    "set_otg_notify": [
+     "0xcd347cb8",
+     ""
+    ],
+    "set_request_action": [
+     "0x937663ea",
+     ""
+    ],
+    "set_usb_audio_cardnum": [
+     "0xa5f0086a",
+     ""
+    ],
+    "show_ccic_version": [
+     "0x2c88053c",
+     ""
+    ],
+    "status_string": [
+     "0x24ddeafe",
+     ""
+    ],
+    "store_ccic_bin_version": [
+     "0xd93eb0ac",
+     ""
+    ],
+    "store_ccic_version": [
+     "0xfccdb5e2",
+     ""
+    ],
+    "store_tcpc_name": [
+     "0x43bb6871",
+     ""
+    ],
+    "store_usblog_notify": [
+     "0x64853d2f",
+     ""
+    ],
+    "unregister_usbdev_notify": [
+     "0x53af1376",
+     ""
+    ],
+    "unregister_usblog_proc": [
+     "0x5195baa7",
+     ""
+    ],
+    "usb_check_allowlist_for_lockscreen_enabled_id": [
+     "0x7971b3ce",
+     ""
+    ],
+    "usb_check_whitelist_enable_state": [
+     "0xcf9073d9",
+     ""
+    ],
+    "usb_check_whitelist_for_id": [
+     "0x553c8208",
+     ""
+    ],
+    "usb_check_whitelist_for_mdm": [
+     "0x32621f07",
+     ""
+    ],
+    "usb_check_whitelist_for_serial": [
+     "0xc805b2ef",
+     ""
+    ],
+    "usb_external_notify_register": [
+     "0x23ab602f",
+     ""
+    ],
+    "usb_external_notify_unregister": [
+     "0xeb1aab73",
+     ""
+    ],
+    "usb_notify_class_exit": [
+     "0xcf6c0172",
+     "gpl"
+    ],
+    "usb_notify_class_init": [
+     "0x7a331052",
+     "gpl"
+    ],
+    "usb_notify_dev_register": [
+     "0x23e73ffb",
+     "gpl"
+    ],
+    "usb_notify_dev_uevent": [
+     "0x5e21cf0b",
+     "gpl"
+    ],
+    "usb_notify_dev_unregister": [
+     "0x53405fbc",
+     "gpl"
+    ],
+    "usb_otg_restart_accessory": [
+     "0x60537422",
+     ""
+    ]
+   },
+   "importers": {
+    "check_new_device_added": [],
+    "check_usb_restrict_lock_state": [],
+    "check_usbaudio": [],
+    "check_usbgroup": [],
+    "detect_illegal_condition": [],
+    "disconnect_unauthorized_device": [],
+    "enable_usb_notify": [],
+    "event_string": [],
+    "external_notifier_init": [],
+    "find_get_booster": [],
+    "get_booster": [],
+    "get_cable_type": [],
+    "get_con_dev_max_speed": [],
+    "get_hw_param": [],
+    "get_notify_data": [],
+    "get_otg_notify": [
+     "common_muic",
+     "dwc3-exynos-usb",
+     "mfd_sm5714",
+     "muic_platform",
+     "muic_s2mf301",
+     "muic_sm5714",
+     "pdic_s2mf301",
+     "pdic_sm5714",
+     "s2m_pdic_notifier_module",
+     "sm5714-charger",
+     "usb_f_ss_mon_gadget",
+     "usb_notifier",
+     "usb_typec_manager"
+    ],
+    "get_typec_status": [],
+    "get_usb_mode": [],
+    "host_notify_dev_register": [],
+    "host_notify_dev_unregister": [],
+    "host_state_notify": [],
+    "inc_hw_param": [
+     "common_muic",
+     "mfd_sm5714",
+     "muic_platform",
+     "muic_s2mf301",
+     "muic_sm5714",
+     "pdic_s2mf301",
+     "pdic_sm5714",
+     "s2m_pdic_notifier_module"
+    ],
+    "inc_hw_param_host": [],
+    "is_blocked": [
+     "dwc3-exynos-usb",
+     "pdic_s2mf301",
+     "usb_typec_manager"
+    ],
+    "is_known_usbaudio": [],
+    "is_snkdfp_usb_device_connected": [],
+    "is_usb_host": [],
+    "is_usbhub": [],
+    "printk_usb": [
+     "mfd_s2mf301",
+     "mfd_sm5714",
+     "muic_platform",
+     "muic_s2mf301",
+     "muic_sm5714",
+     "pdic_s2mf301",
+     "pdic_sm5714",
+     "s2m_pdic_notifier_module",
+     "top_s2mf301",
+     "usb_typec_manager"
+    ],
+    "put_otg_notify": [],
+    "register_booster": [],
+    "register_hw_param_manager": [
+     "usb_typec_manager"
+    ],
+    "register_ovc_func": [],
+    "register_usbdev_notify": [],
+    "register_usblog_proc": [],
+    "send_external_notify": [],
+    "send_otg_notify": [
+     "pdic_s2mf301",
+     "pdic_sm5714",
+     "s2m_pdic_notifier_module",
+     "sm5714-charger",
+     "usb_f_ss_mon_gadget",
+     "usb_notifier"
+    ],
+    "send_usb_audio_uevent": [
+     "exynos-usb-audio-offloading"
+    ],
+    "send_usb_certi_uevent": [],
+    "send_usb_err_uevent": [
+     "usb_f_ss_mon_gadget"
+    ],
+    "send_usb_itracker_uevent": [],
+    "send_usb_mdm_uevent": [],
+    "send_usb_notify_uevent": [],
+    "send_usb_restrict_uevent": [],
+    "set_con_dev_hub": [],
+    "set_con_dev_max_speed": [],
+    "set_lpm_charging_type_done": [],
+    "set_notify_data": [
+     "usb_notifier"
+    ],
+    "set_otg_notify": [
+     "usb_notifier"
+    ],
+    "set_request_action": [],
+    "set_usb_audio_cardnum": [
+     "exynos-usb-audio-offloading"
+    ],
+    "show_ccic_version": [],
+    "status_string": [],
+    "store_ccic_bin_version": [],
+    "store_ccic_version": [],
+    "store_tcpc_name": [],
+    "store_usblog_notify": [
+     "dwc3-exynos-usb",
+     "exynos-usb-audio-offloading",
+     "muic_platform",
+     "pdic_notifier_module",
+     "pdic_s2mf301",
+     "pdic_sm5714",
+     "sec_vibrator_inputff_module",
+     "usb_f_ss_mon_gadget",
+     "usb_typec_manager"
+    ],
+    "unregister_usbdev_notify": [],
+    "unregister_usblog_proc": [],
+    "usb_check_allowlist_for_lockscreen_enabled_id": [],
+    "usb_check_whitelist_enable_state": [],
+    "usb_check_whitelist_for_id": [],
+    "usb_check_whitelist_for_mdm": [],
+    "usb_check_whitelist_for_serial": [],
+    "usb_external_notify_register": [
+     "pdic_sm5714",
+     "usb_typec_manager"
+    ],
+    "usb_external_notify_unregister": [
+     "usb_typec_manager"
+    ],
+    "usb_notify_class_exit": [],
+    "usb_notify_class_init": [],
+    "usb_notify_dev_register": [],
+    "usb_notify_dev_uevent": [],
+    "usb_notify_dev_unregister": [],
+    "usb_otg_restart_accessory": []
+   },
+   "imports": {
+    "___ratelimit": "0x1d24c881",
+    "__class_create": "0x13f8371b",
+    "__flush_workqueue": "0x9166fc03",
+    "__init_rwsem": "0xf5a94b83",
+    "__init_swait_queue_head": "0x608741b5",
+    "__init_waitqueue_head": "0xd9a5ea54",
+    "__kmalloc": "0xeb233a45",
+    "__mutex_init": "0xa571f6b0",
+    "__pm_relax": "0x1aa68695",
+    "__pm_stay_awake": "0xe186a5ce",
+    "__stack_chk_fail": "0xc2c193d2",
+    "__wake_up": "0xe2964344",
+    "_dev_info": "0xef3cb484",
+    "_printk": "0x92997ed8",
+    "_raw_spin_lock": "0xba8fbd64",
+    "_raw_spin_lock_irqsave": "0x34db050b",
+    "_raw_spin_unlock": "0xb5b54b34",
+    "_raw_spin_unlock_irqrestore": "0xd35cce70",
+    "add_uevent_var": "0x9c6febfc",
+    "alloc_workqueue": "0x49cd25ed",
+    "alt_cb_patch_nops": "0x1348649e",
+    "atomic_notifier_call_chain": "0xd3752c27",
+    "atomic_notifier_chain_register": "0x2b9997fb",
+    "atomic_notifier_chain_unregister": "0x7181db30",
+    "blocking_notifier_call_chain": "0x8317ad7c",
+    "blocking_notifier_chain_register": "0xbb0c86a5",
+    "blocking_notifier_chain_unregister": "0x963aa2a9",
+    "cancel_delayed_work_sync": "0xf8beca97",
+    "class_destroy": "0xd5fc0938",
+    "complete": "0xa6257a2f",
+    "delayed_work_timer_fn": "0x253af43d",
+    "destroy_workqueue": "0x8c03d20c",
+    "device_attach": "0x12610f4d",
+    "device_create": "0x6bc6324b",
+    "device_destroy": "0xc2569e41",
+    "finish_wait": "0x92540fbf",
+    "fortify_panic": "0xcbd4898c",
+    "free_irq": "0xc1514a3b",
+    "gpio_free": "0xfe990052",
+    "gpio_request": "0x47229b5c",
+    "gpio_to_desc": "0x0ec43f6f",
+    "gpiod_direction_input": "0xff3802dc",
+    "gpiod_direction_output_raw": "0x1aadfa2a",
+    "gpiod_get_raw_value": "0xe7edce8c",
+    "gpiod_to_irq": "0xe46623a3",
+    "init_timer_key": "0x79cf5987",
+    "init_wait_entry": "0xfe487975",
+    "kfree": "0x037a0cba",
+    "kmalloc_caches": "0x0f15b38a",
+    "kmalloc_large": "0x9ed12e20",
+    "kmalloc_trace": "0xb78e7543",
+    "kobject_uevent": "0x5aac7c29",
+    "kobject_uevent_env": "0x857f14bd",
+    "kstrtoint": "0x8c8569cb",
+    "kthread_complete_and_exit": "0x6008689f",
+    "kthread_create_on_node": "0xb0f4ab9f",
+    "kthread_should_stop": "0xb3f7646e",
+    "ktime_get_real_ts64": "0x9ec6ca96",
+    "memcpy": "0x4829a47e",
+    "memset": "0xdcb764ad",
+    "module_layout": "0xea759d7f",
+    "msleep": "0xf9a482f9",
+    "mutex_lock": "0xd5977bfb",
+    "mutex_unlock": "0xed55cabd",
+    "prepare_to_wait_event": "0x8c26d495",
+    "proc_create": "0x0524767b",
+    "queue_delayed_work_on": "0xbf57e89e",
+    "queue_work_on": "0x732ac580",
+    "register_reboot_notifier": "0x3517383e",
+    "remove_proc_entry": "0xef8b7667",
+    "request_threaded_irq": "0x92d5838e",
+    "rtc_time64_to_tm": "0x356461c8",
+    "sched_clock": "0xd653b126",
+    "schedule": "0x01000e51",
+    "schedule_timeout": "0x8ddd8aad",
+    "scnprintf": "0x96848186",
+    "seq_lseek": "0x11f8a681",
+    "seq_printf": "0x04be4820",
+    "seq_read": "0xd963f308",
+    "seq_write": "0x82c86595",
+    "single_open": "0x4adb51eb",
+    "single_release": "0xe8f7183d",
+    "snprintf": "0x656e4a6e",
+    "sprintf": "0x3c3ff9fd",
+    "sscanf": "0xbcab6ee6",
+    "strcmp": "0xe2d5255a",
+    "strim": "0x77bc13a0",
+    "strlcat": "0xf9c0b663",
+    "strlen": "0x98cf60b3",
+    "strncat": "0x2e2b40d2",
+    "strncmp": "0x5a921311",
+    "strncpy": "0x9166fada",
+    "strnlen": "0xa916b694",
+    "strscpy": "0xdd64e639",
+    "strsep": "0x85df9b6c",
+    "sys_tz": "0xfe5d4bb2",
+    "sysfs_create_group": "0xf43d4bfe",
+    "sysfs_remove_group": "0xf1d806db",
+    "system_wq": "0x2d3385d3",
+    "unregister_reboot_notifier": "0xac1a55be",
+    "usb_driver_release_interface": "0x3275b233",
+    "usb_hub_find_child": "0x1dc93f31",
+    "usb_register_notify": "0x89bbafc6",
+    "usb_set_device_state": "0xa9d9cb98",
+    "usb_speed_string": "0x77ae495d",
+    "usb_unregister_notify": "0x811dc334",
+    "usleep_range_state": "0xc3055d20",
+    "vfree": "0x999e8297",
+    "vscnprintf": "0xaa0c318b",
+    "vzalloc": "0x40a9b349",
+    "wait_for_completion": "0x25974000",
+    "wake_up_process": "0x73e2bcf1",
+    "wakeup_source_add": "0x5cd4fa0b",
+    "wakeup_source_remove": "0x10a73976"
+   },
+   "modinfo": {
+    "alias": [],
+    "depends": [
+     ""
+    ],
+    "import_ns": [],
+    "license": [
+     "GPL"
+    ],
+    "name": [
+     "usb_notify_layer"
+    ],
+    "softdep": []
+   },
+   "this_module_size": 1088,
+   "undefined": [
+    "___ratelimit",
+    "__class_create",
+    "__flush_workqueue",
+    "__init_rwsem",
+    "__init_swait_queue_head",
+    "__init_waitqueue_head",
+    "__kmalloc",
+    "__mutex_init",
+    "__pm_relax",
+    "__pm_stay_awake",
+    "__stack_chk_fail",
+    "__wake_up",
+    "_dev_info",
+    "_printk",
+    "_raw_spin_lock",
+    "_raw_spin_lock_irqsave",
+    "_raw_spin_unlock",
+    "_raw_spin_unlock_irqrestore",
+    "add_uevent_var",
+    "alloc_workqueue",
+    "alt_cb_patch_nops",
+    "atomic_notifier_call_chain",
+    "atomic_notifier_chain_register",
+    "atomic_notifier_chain_unregister",
+    "blocking_notifier_call_chain",
+    "blocking_notifier_chain_register",
+    "blocking_notifier_chain_unregister",
+    "cancel_delayed_work_sync",
+    "class_destroy",
+    "complete",
+    "delayed_work_timer_fn",
+    "destroy_workqueue",
+    "device_attach",
+    "device_create",
+    "device_destroy",
+    "finish_wait",
+    "fortify_panic",
+    "free_irq",
+    "gpio_free",
+    "gpio_request",
+    "gpio_to_desc",
+    "gpiod_direction_input",
+    "gpiod_direction_output_raw",
+    "gpiod_get_raw_value",
+    "gpiod_to_irq",
+    "init_timer_key",
+    "init_wait_entry",
+    "kfree",
+    "kmalloc_caches",
+    "kmalloc_large",
+    "kmalloc_trace",
+    "kobject_uevent",
+    "kobject_uevent_env",
+    "kstrtoint",
+    "kthread_complete_and_exit",
+    "kthread_create_on_node",
+    "kthread_should_stop",
+    "ktime_get_real_ts64",
+    "memcpy",
+    "memset",
+    "msleep",
+    "mutex_lock",
+    "mutex_unlock",
+    "prepare_to_wait_event",
+    "proc_create",
+    "queue_delayed_work_on",
+    "queue_work_on",
+    "register_reboot_notifier",
+    "remove_proc_entry",
+    "request_threaded_irq",
+    "rtc_time64_to_tm",
+    "sched_clock",
+    "schedule",
+    "schedule_timeout",
+    "scnprintf",
+    "seq_lseek",
+    "seq_printf",
+    "seq_read",
+    "seq_write",
+    "single_open",
+    "single_release",
+    "snprintf",
+    "sprintf",
+    "sscanf",
+    "strcmp",
+    "strim",
+    "strlcat",
+    "strlen",
+    "strncat",
+    "strncmp",
+    "strncpy",
+    "strnlen",
+    "strscpy",
+    "strsep",
+    "sys_tz",
+    "sysfs_create_group",
+    "sysfs_remove_group",
+    "system_wq",
+    "unregister_reboot_notifier",
+    "usb_driver_release_interface",
+    "usb_hub_find_child",
+    "usb_register_notify",
+    "usb_set_device_state",
+    "usb_speed_string",
+    "usb_unregister_notify",
+    "usleep_range_state",
+    "vfree",
+    "vscnprintf",
+    "vzalloc",
+    "wait_for_completion",
+    "wake_up_process",
+    "wakeup_source_add",
+    "wakeup_source_remove"
+   ],
+   "vermagic_flags": "SMP preempt mod_unload modversions aarch64"
+  },
+  "usb_typec_manager": {
+   "exports": {
+    "get_usb_enumeration_state": [
+     "0x14b4141b",
+     ""
+    ],
+    "manager_notifier_register": [
+     "0x47109311",
+     ""
+    ],
+    "manager_notifier_unregister": [
+     "0x93aa88cf",
+     ""
+    ],
+    "manager_notifier_usbdp_support": [
+     "0x3b2fada6",
+     ""
+    ],
+    "probe_typec_manager_gadget_ops": [
+     "0x4c64afed",
+     ""
+    ],
+    "set_usb_enable_state": [
+     "0x45728868",
+     ""
+    ],
+    "set_usb_enumeration_state": [
+     "0x20d4f2c6",
+     ""
+    ]
+   },
+   "importers": {
+    "get_usb_enumeration_state": [
+     "sec-battery"
+    ],
+    "manager_notifier_register": [
+     "goodix_ts_berlin",
+     "muic_platform",
+     "muic_sm5714",
+     "sec-battery",
+     "sec_common_fn",
+     "usb_notifier"
+    ],
+    "manager_notifier_unregister": [
+     "muic_platform",
+     "muic_sm5714",
+     "sec_common_fn",
+     "usb_notifier"
+    ],
+    "manager_notifier_usbdp_support": [],
+    "probe_typec_manager_gadget_ops": [
+     "dwc3-exynos-usb"
+    ],
+    "set_usb_enable_state": [
+     "usb_f_ss_mon_gadget"
+    ],
+    "set_usb_enumeration_state": [
+     "usb_f_ss_mon_gadget"
+    ]
+   },
+   "imports": {
+    "__init_rwsem": "0xf5a94b83",
+    "__msecs_to_jiffies": "0x7f02188f",
+    "__mutex_init": "0xa571f6b0",
+    "__stack_chk_fail": "0xc2c193d2",
+    "_printk": "0x92997ed8",
+    "alloc_workqueue": "0x49cd25ed",
+    "blocking_notifier_call_chain": "0x8317ad7c",
+    "blocking_notifier_chain_register": "0xbb0c86a5",
+    "blocking_notifier_chain_unregister": "0x963aa2a9",
+    "cancel_delayed_work": "0xda571594",
+    "check_factory_mode_boot": "0xfab5d552",
+    "delayed_work_timer_fn": "0x253af43d",
+    "get_otg_notify": "0x435c25b6",
+    "get_pdic_device": "0x7dd614d7",
+    "init_timer_key": "0x79cf5987",
+    "is_blocked": "0x8d028d51",
+    "is_lpcharge_pdic_param": "0x29e2b80f",
+    "jiffies": "0x15ba50a6",
+    "jiffies_to_msecs": "0x37befc70",
+    "kfree": "0x037a0cba",
+    "kmalloc_caches": "0x0f15b38a",
+    "kmalloc_trace": "0xb78e7543",
+    "ktime_get_real_ts64": "0x9ec6ca96",
+    "module_layout": "0xea759d7f",
+    "muic_notifier_register": "0x7cbcf117",
+    "muic_notifier_unregister": "0x7548e7b9",
+    "mutex_lock": "0xd5977bfb",
+    "mutex_unlock": "0xed55cabd",
+    "pdic_event_dest_string": "0xfe85e84c",
+    "pdic_event_id_string": "0x71268ecd",
+    "pdic_event_src_string": "0x0f105a75",
+    "pdic_notifier_register": "0x648b3cbc",
+    "pdic_notifier_unregister": "0x6459930c",
+    "pdic_rid_string": "0xd0c84663",
+    "pdic_usbstatus_string": "0xe979801d",
+    "power_supply_get_by_name": "0x60e98d99",
+    "power_supply_put": "0x5d2d21f4",
+    "printk_usb": "0x65270e3c",
+    "queue_delayed_work_on": "0xbf57e89e",
+    "queue_work_on": "0x732ac580",
+    "register_hw_param_manager": "0xc45d2edd",
+    "sec_abc_send_event": "0x5de7762c",
+    "store_usblog_notify": "0x64853d2f",
+    "system_wq": "0x2d3385d3",
+    "usb_external_notify_register": "0x23ab602f",
+    "usb_external_notify_unregister": "0xeb1aab73",
+    "vbus_notifier_register": "0xd9362e5f",
+    "vbus_notifier_unregister": "0xa1e8e8ba"
+   },
+   "modinfo": {
+    "alias": [],
+    "depends": [
+     "usb_notify_layer,pdic_notifier_module,vbus_notifier,common_muic,abc"
+    ],
+    "import_ns": [],
+    "license": [
+     "GPL",
+     "GPL"
+    ],
+    "name": [
+     "usb_typec_manager"
+    ],
+    "softdep": []
+   },
+   "this_module_size": 1088,
+   "undefined": [
+    "__init_rwsem",
+    "__msecs_to_jiffies",
+    "__mutex_init",
+    "__stack_chk_fail",
+    "_printk",
+    "alloc_workqueue",
+    "blocking_notifier_call_chain",
+    "blocking_notifier_chain_register",
+    "blocking_notifier_chain_unregister",
+    "cancel_delayed_work",
+    "check_factory_mode_boot",
+    "delayed_work_timer_fn",
+    "get_otg_notify",
+    "get_pdic_device",
+    "init_timer_key",
+    "is_blocked",
+    "is_lpcharge_pdic_param",
+    "jiffies",
+    "jiffies_to_msecs",
+    "kfree",
+    "kmalloc_caches",
+    "kmalloc_trace",
+    "ktime_get_real_ts64",
+    "muic_notifier_register",
+    "muic_notifier_unregister",
+    "mutex_lock",
+    "mutex_unlock",
+    "pdic_event_dest_string",
+    "pdic_event_id_string",
+    "pdic_event_src_string",
+    "pdic_notifier_register",
+    "pdic_notifier_unregister",
+    "pdic_rid_string",
+    "pdic_usbstatus_string",
+    "power_supply_get_by_name",
+    "power_supply_put",
+    "printk_usb",
+    "queue_delayed_work_on",
+    "queue_work_on",
+    "register_hw_param_manager",
+    "sec_abc_send_event",
+    "store_usblog_notify",
+    "system_wq",
+    "usb_external_notify_register",
+    "usb_external_notify_unregister",
+    "vbus_notifier_register",
+    "vbus_notifier_unregister"
+   ],
+   "vermagic_flags": "SMP preempt mod_unload modversions aarch64"
+  }
+ },
+ "note": "stock A556BXXSABYI1: vendor_boot.img sha256 ebabf015c20462cc0dcaa3b304a176ecabea7709e4c85421bc0fa20a8dd3fc9b, dlkm ramdisk lib/modules (261 modules) + vendor_dlkm (3) scanned for importers",
+ "scanned_modules": 264
+}
