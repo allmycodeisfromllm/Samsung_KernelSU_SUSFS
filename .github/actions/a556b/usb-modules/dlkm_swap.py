@@ -1,33 +1,43 @@
 #!/usr/bin/env python3
 """Swap kernel modules inside the dlkm ramdisk of a vendor_boot image (header v4, SM-A556B).
 
-    python3 -I dlkm_swap.py IMAGE MODULES_DIR OUTPUT [--scan DIR ...]
+    python3 -I dlkm_swap.py IMAGE MODULES_DIR OUTPUT [--firmware NAME] [--scan DIR ...]
 
 Every MODULES_DIR/<name>.ko replaces lib/modules/<name>.ko in the dlkm fragment; it must already be
-there exactly once. First ko_abi.py (next to this file) checks them against the image's own modules:
-each against the one it replaces, the rest of the dlkm ramdisk (and every --scan DIR, e.g. the
-modules of vendor_dlkm) as their importers and for the kernel's CRCs. Anything but PASS stops it, so
-modules built for one firmware cannot go into the vendor_boot of another.
+there exactly once. Two checks come first, and anything but a pass stops it:
+  firmware  the modules are for the firmware named in MODULES_DIR/README.txt (written by collect.sh)
+            or by --firmware; IMAGE must be that firmware's vendor_boot: each module it replaces must
+            be the stock one, by its sha256 in stock-<firmware>.json next to this file. So modules
+            built for one firmware cannot go into another's vendor_boot, nor into an image whose
+            modules were changed before (start from the unchanged image)
+  modules   ko_abi.py (next to this file) checks them against the image's own modules: each against
+            the one it replaces, the rest of the dlkm ramdisk (and every --scan DIR, e.g. the modules
+            of vendor_dlkm) as their importers and for the kernel's CRCs
 
 Nothing else changes: the other fragments (platform, recovery), dtb and bootconfig are copied byte
 for byte, the header and the fragment table only get the new sizes and offsets, and the dlkm archive
 keeps every other entry, the order, modes, owners and times. modules.dep, .alias, .load and .softdep
-stay as they are, which the check above makes safe. The result is re-read and compared with IMAGE
-before anything is written; the output is zero-padded to the size of IMAGE (the partition, 64 MiB).
-Samsung's signature and the AVB footer behind the image are not copied (the bootloader is unlocked
-and vbmeta verification is off). Needs the lz4 command (legacy format, like Samsung's and the TWRP
-project's ramdisks). Exit 0 = written, 1 = refused (nothing written), 2 = usage or file error.
+stay as they are, which the checks above make safe. The result is re-read and compared with IMAGE
+before anything is written; the output is zero-padded to the partition size, 64 MiB. Samsung's
+signature and the AVB footer behind the image are not copied (the bootloader is unlocked and vbmeta
+verification is off). OUTPUT must not exist yet. Needs the lz4 command (legacy format, like
+Samsung's and the TWRP project's ramdisks). Exit 0 = written, 1 = refused, 2 = usage or file error;
+nothing is written unless it exits 0.
 """
 import hashlib
+import json
 import os
+import re
 import struct
 import subprocess
 import sys
 
+HERE = os.path.dirname(os.path.abspath(__file__))
 sys.dont_write_bytecode = True  # no __pycache__ in the builder checkout
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python3 -I leaves this folder out
+sys.path.insert(0, HERE)        # python3 -I leaves this folder out
 import ko_abi  # noqa: E402
 
+PARTITION_SIZE = 64 * 1048576   # vendor_boot of the SM-A556B
 MAGIC = b"VNDRBOOT"
 HEADER_SIZE = 2128
 ENTRY_SIZE = 108
@@ -148,6 +158,40 @@ def image_modules(entries):
     return out
 
 
+def firmware_of(mdir, given):
+    """the firmware the modules are for: --firmware, else the first line of the README.txt collect.sh
+    writes ("SM-A556B firmware <NAME>: ...")"""
+    if given:
+        return given
+    try:
+        with open(os.path.join(mdir, "README.txt"), encoding="utf-8", errors="replace") as f:
+            m = re.match(r"SM-A556B firmware ([A-Z0-9]+):", f.readline())
+    except OSError:
+        m = None
+    if not m:
+        raise SwapError("%s/README.txt does not say which firmware these modules are for: pass --firmware" % mdir)
+    return m.group(1)
+
+
+def firmware_check(fw, image_mods, modules):
+    """Problems that make IMAGE something other than firmware fw's vendor_boot with its stock modules."""
+    path = os.path.join(HERE, "stock-%s.json" % fw)
+    if not re.fullmatch(r"[A-Z0-9]+", fw) or not os.path.isfile(path):
+        raise SwapError("no reference for firmware %s (%s)" % (fw, path))
+    with open(path) as f:
+        stock = json.load(f)["modules"]
+    bad = []
+    for n in sorted(modules):
+        want = stock.get(n[:-3], {}).get("sha256")
+        have = image_mods.get(n[:-3])
+        got = hashlib.sha256(have).hexdigest() if have is not None else None
+        if want is None:
+            bad.append("%s is not in stock-%s.json, so nothing ties it to %s" % (n, fw, fw))
+        elif got != want:
+            bad.append("/lib/modules/%s is %s, not the stock one of %s (%s)" % (n, got[:16] if got else "missing", fw, want[:16]))
+    return bad
+
+
 def precheck(entries, modules, mdir, scan_dirs, label):
     stock = {n: ko_abi.Ko("%s:/lib/modules/%s.ko" % (label, n), d) for n, d in image_modules(entries).items()}
     scan = {}
@@ -227,20 +271,54 @@ def verify(image, out, modules, archive, new_archive):
     return bad, changed, len(ea)
 
 
+def write(out, dst):
+    """Write out to dst through dst.part; on any failure nothing is left behind. Returns the exit code."""
+    tmp, made = dst + ".part", False
+    try:
+        with open(tmp, "xb") as f:
+            made = True
+            f.write(out)
+            f.flush()
+            os.fsync(f.fileno())
+        if os.path.lexists(dst):
+            raise SwapError("%s appeared while writing" % dst)
+        os.replace(tmp, dst)
+        made = False
+    except (OSError, SwapError) as e:
+        print("error: %s: %s; nothing written" % (type(e).__name__, e), file=sys.stderr)
+        return 2
+    finally:
+        if made:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+    print("output  %s  %s" % (hashlib.sha256(out).hexdigest(), dst))
+    return 0
+
+
 def main(argv):
-    args, scan_dirs, it = [], [], iter(argv[1:])
+    args, scan_dirs, firmware, it = [], [], None, iter(argv[1:])
     for a in it:
         if a == "--scan":
             scan_dirs.append(next(it, ""))
+        elif a == "--firmware":
+            firmware = next(it, "")
         else:
             args.append(a)
-    if len(args) != 3 or "" in scan_dirs:
+    if len(args) != 3 or "" in scan_dirs or firmware == "":
         print(__doc__, file=sys.stderr)
         return 2
     src, mdir, dst = args
+    for p in (dst, dst + ".part"):
+        if os.path.lexists(p):
+            print("error: %s exists already; nothing written" % p, file=sys.stderr)
+            return 2
     try:
         with open(src, "rb") as f:
             image = f.read()
+        if len(image) > PARTITION_SIZE:
+            raise SwapError("IMAGE has %d bytes, more than the %d of the vendor_boot partition" % (len(image), PARTITION_SIZE))
         modules = {}
         for n in sorted(os.listdir(mdir)):
             if n.endswith(".ko"):
@@ -248,22 +326,30 @@ def main(argv):
                     modules[n] = f.read()
         if not modules:
             raise SwapError("no .ko files in %s" % mdir)
+        fw = firmware_of(mdir, firmware)
         vb = parse(image)
         archive, entries, end = read_dlkm(vb)
+        fw_bad = firmware_check(fw, image_modules(entries), modules)
         (lines, failed), n_stock, n_scan = precheck(entries, modules, mdir, scan_dirs, os.path.basename(src))
+        print("firmware %s (%s): %s" % (fw, "--firmware" if firmware else "README.txt",
+                                        "FAIL" if fw_bad else "the image holds its stock modules"))
+        print("\n".join("  FAIL: " + x for x in fw_bad) or "  " + ", ".join(sorted(modules)))
         print("check against the modules of %s (%d in its dlkm ramdisk%s):"
               % (src, n_stock, ", %d more from --scan" % n_scan if scan_dirs else ""))
         print("\n".join("  " + x for x in lines))
-        if failed:
-            print("refused: the new modules are not drop-in replacements for this image's own; nothing written")
+        if fw_bad or failed:
+            print("refused: %s; nothing written" % " and ".join(
+                (["IMAGE is not the stock vendor_boot of %s" % fw] if fw_bad else []) +
+                (["the new modules are not drop-in replacements for this image's own"] if failed else [])))
             return 1
         out, new_archive = swap(vb, archive, entries, end, modules)
-        if len(out) > len(image):
-            raise SwapError("the new image (%d bytes) does not fit the %d bytes of IMAGE" % (len(out), len(image)))
-        out += bytes(len(image) - len(out))
+        if len(out) > PARTITION_SIZE:
+            raise SwapError("the new image (%d bytes) does not fit the %d bytes of the vendor_boot partition"
+                            % (len(out), PARTITION_SIZE))
+        out += bytes(PARTITION_SIZE - len(out))
         bad, changed, total = verify(image, out, modules, archive, new_archive)
     except Exception as e:  # nothing is written before this point
-        print("error: %r" % e, file=sys.stderr)
+        print("error: %s: %s; nothing written" % (type(e).__name__, e), file=sys.stderr)
         return 2
     vb = parse(out)
     print("input   %s  %s" % (hashlib.sha256(image).hexdigest(), src))
@@ -279,12 +365,7 @@ def main(argv):
     if bad:
         print("nothing written")
         return 1
-    tmp = dst + ".part"
-    with open(tmp, "wb") as f:
-        f.write(out)
-    os.replace(tmp, dst)
-    print("output  %s  %s" % (hashlib.sha256(out).hexdigest(), dst))
-    return 0
+    return write(out, dst)
 
 
 if __name__ == "__main__":

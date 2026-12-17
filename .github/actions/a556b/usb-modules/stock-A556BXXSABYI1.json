@@ -2294,6 +2294,7 @@
      "pre: muic_s2mf301"
     ]
    },
+   "sha256": "cfe94beef1e9c27bbafedff599f6d83c55a9cbd96d6da73520a5d6c5272a58b8",
    "this_module_size": 1088,
    "undefined": [
     "__const_udelay",
@@ -2553,6 +2554,7 @@
     ],
     "softdep": []
    },
+   "sha256": "ac740ba73b4476a0e002e06c9212fc75729197301744b05260dfe01360f47c53",
    "this_module_size": 1088,
    "undefined": [
     "__init_swait_queue_head",
@@ -2720,6 +2722,7 @@
     ],
     "softdep": []
    },
+   "sha256": "0769917ec2efaf7aaece1f9fca35182b69e136f295e76e04fec0f32693d02fb5",
    "this_module_size": 1088,
    "undefined": [
     "__of_parse_phandle_with_args",
@@ -3402,6 +3405,7 @@
     ],
     "softdep": []
    },
+   "sha256": "e0e2e877ac53b86eac9fbc41ee85bdf8b8c1106ce4bafb75055b8e40b817fd1e",
    "this_module_size": 1088,
    "undefined": [
     "___ratelimit",
@@ -3652,6 +3656,7 @@
     ],
     "softdep": []
    },
+   "sha256": "ddecf8378d9aa524092eff10d51c81da9c66fa6f8061c9ecc84d05a5c74f95d9",
    "this_module_size": 1088,
    "undefined": [
     "__init_rwsem",

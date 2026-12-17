@@ -63,14 +63,17 @@ and they do not belong in vendor_dlkm.
 Check against the stock modules of $FIRMWARE: $result
 Reference: $note
 abi-check.txt has the details: imports and exports with their CRCs, struct module size,
-depends and alias. PASS means neither the kernel nor the other stock modules of $FIRMWARE can
-tell them from Samsung's. For any other firmware they are unchecked.
+depends and alias. PASS means they are drop-in replacements: the kernel and the other stock modules
+of $FIRMWARE accept them as they accept Samsung's (the notes in abi-check.txt list the symbols they
+no longer use or newly take from a module they already depend on). For any other firmware they are
+unchecked.
 
 To put them into a vendor_boot image (stock, or one with a custom recovery in it), use dlkm_swap.py
-next to ko_abi.py in the builder (.github/actions/a556b/usb-modules/). It checks them again against
-that image's own modules and refuses on any difference, so they cannot end up in the vendor_boot of
-other firmware, and it changes nothing else. A module that fails to load in vendor_boot's first
-stage stops the boot: keep a copy of the vendor_boot image you change, flashing it back undoes it.
+next to ko_abi.py in the builder (.github/actions/a556b/usb-modules/). It refuses unless that image
+is the vendor_boot of $FIRMWARE with the stock modules (by their sha256) and these modules are
+drop-in replacements for them, and it changes nothing else. A module that fails to load in
+vendor_boot's first stage stops the boot: keep a copy of the vendor_boot image you change,
+flashing it back undoes it.
 EOF
 chmod 755 "$W"
 mv -T "$W" "$dir"

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Interface check for kernel modules that replace stock ones in vendor_boot (arm64 ELF .ko, Linux 6.1).
 
-A rebuilt module can only stand in for Samsung's if neither the loader nor the other stock modules can
-tell the difference:
+A rebuilt module can only stand in for Samsung's if the loader and the other stock modules accept it as
+they accept the stock one:
   imports  every symbol it uses has a __versions entry, as in every stock module (the loader refuses a
            module without the section and skips the CRC check of a missing entry), with the CRC the
            stock module had, so the MODVERSIONS check passes against the same providers; so does
@@ -12,8 +12,9 @@ tell the difference:
            first-stage stock modules import it with that CRC). From a namespace it must be one the
            module imports; modpost refuses anything else at build time, and import_ns is compared
   exports  every symbol it still exports has the stock CRC, license and namespace, so the stock modules
-           built against it keep loading; an export may only go away if no stock module imports it,
-           and none may be added (a duplicate export makes the load fail)
+           built against it keep loading; an export may only go away if no stock module imports it (a
+           rebuilt one only counts if it still uses it), and none may be added (a duplicate export
+           makes the load fail)
   layout   .gnu.linkonce.this_module (struct module) has the stock size
   modinfo  name, depends, alias, softdep, import_ns and license are unchanged, so the ramdisk's
            modules.dep, modules.alias and modules.softdep stay valid; vermagic matches after the release
@@ -21,7 +22,8 @@ tell the difference:
 A failed load in vendor_boot's first stage stops the boot, so the check is strict on purpose.
 
   ko_abi.py dump <stock dir> <module> [<module> ...] [--scan <dir> ...] [--note <text>] > reference.json
-      records the interface of the named stock modules (<stock dir>/<module>.ko). <stock dir> holds the
+      records the interface and sha256 of the named stock modules (<stock dir>/<module>.ko), so
+      dlkm_swap.py can tell their firmware's vendor_boot from others. <stock dir> holds the
       first-stage modules (vendor_boot's dlkm lib/modules), which all load before Android starts, so
       what they import and none of them exports comes from the kernel. Also recorded: for each export,
       the stock modules in <stock dir> and the --scan dirs (vendor_dlkm) that import it; the exports
@@ -31,6 +33,7 @@ A failed load in vendor_boot's first stage stops the boot, so the check is stric
       replacement, 1 = not, 2 = usage or file error, or a crash (never a verdict)
 Run with python3 -I; standard library only. dlkm_swap.py uses reference() and compare().
 """
+import hashlib
 import json
 import os
 import struct
@@ -163,6 +166,7 @@ def reference(stock, names, scan=None, note=''):
         if n not in stock:
             raise ValueError(f'{n}.ko is not among the stock modules')
         iface = stock[n].interface()
+        iface['sha256'] = hashlib.sha256(stock[n].b).hexdigest()
         iface['importers'] = {sym: sorted(m for m, o in scanned.items() if m != n and sym in o.undefined())
                               for sym in iface['exports']}
         ref['modules'][n] = iface
@@ -216,7 +220,8 @@ def compare(ref, new):
             bad.append('no module_layout entry, so the loader would not check the struct module layout')
         import_ns = set(got['modinfo'].get('import_ns', []))
         for s in sorted(set(gi) - set(wi)):
-            src, why = None, 'no module it depends on, and not the kernel, offers it with this CRC'
+            src, why = None, ('no module it depends on offers it with this CRC, and no first-stage stock module'
+                              ' imports it from the kernel with this CRC')
             for d in depends(want):
                 e = (rebuilt[d].exports() if d in rebuilt else providers.get(d, {})).get(s)
                 if e and e[0] == gi[s]:

@@ -9,8 +9,9 @@ description: >
 # stops the boot: ko_abi.py compares their imports, exports (with CRCs and namespaces), struct module
 # size and depends/alias against the stock modules of the firmware the reference was made from
 # (stock-<firmware>.json). collect.sh does the work, here and in scripts/build-locally.sh, and names
-# the folder after that firmware; dlkm_swap.py later puts the modules into a vendor_boot image after
-# checking them against that image's own modules. To make a reference for other firmware, extract its
+# the folder after that firmware; dlkm_swap.py later puts the modules into that firmware's vendor_boot
+# image (it compares the image's stock modules with the sha256 in the reference) after checking them
+# against that image's own modules. To make a reference for other firmware, extract its
 # vendor_boot dlkm ramdisk and run
 #   python3 -I ko_abi.py dump <dlkm>/lib/modules usb_notify_layer usb_notifier usb_typec_manager \
 #     pdic_sm5714 pdic_s2mf301 --scan <vendor_dlkm modules> --note "<firmware> ..." > stock-<firmware>.json
