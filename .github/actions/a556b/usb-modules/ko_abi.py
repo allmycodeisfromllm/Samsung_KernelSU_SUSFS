@@ -3,11 +3,17 @@
 
 A rebuilt module can only stand in for Samsung's if neither the loader nor the other stock modules can
 tell the difference:
-  imports  every symbol it imports (__versions) has the CRC the stock module had, so the MODVERSIONS
-           check passes against the same providers; nothing new is imported
-  exports  every symbol it still exports has the stock CRC and license, so the stock modules built
-           against it keep loading; an export may only go away if no stock module imports it, and none
-           may be added (a duplicate export makes the load fail)
+  imports  every symbol it uses has a __versions entry, as in every stock module (the loader refuses a
+           module without the section and skips the CRC check of a missing entry), with the CRC the
+           stock module had, so the MODVERSIONS check passes against the same providers; so does
+           module_layout, which the loader checks against the kernel's struct module. A new import
+           (code the option switches on) must come, with the CRC the stock modules see, from a module
+           it already depends on (modules.dep loads that one first) or from the kernel itself (the
+           first-stage stock modules import it with that CRC). From a namespace it must be one the
+           module imports; modpost refuses anything else at build time, and import_ns is compared
+  exports  every symbol it still exports has the stock CRC, license and namespace, so the stock modules
+           built against it keep loading; an export may only go away if no stock module imports it,
+           and none may be added (a duplicate export makes the load fail)
   layout   .gnu.linkonce.this_module (struct module) has the stock size
   modinfo  name, depends, alias, softdep, import_ns and license are unchanged, so the ramdisk's
            modules.dep, modules.alias and modules.softdep stay valid; vermagic matches after the release
@@ -15,12 +21,15 @@ tell the difference:
 A failed load in vendor_boot's first stage stops the boot, so the check is strict on purpose.
 
   ko_abi.py dump <stock dir> <module> [<module> ...] [--scan <dir> ...] [--note <text>] > reference.json
-      records the interface of the named stock modules (<stock dir>/<module>.ko) and, for each of their
-      exports, the stock modules in <stock dir> and every --scan dir that import it
+      records the interface of the named stock modules (<stock dir>/<module>.ko). <stock dir> holds the
+      first-stage modules (vendor_boot's dlkm lib/modules), which all load before Android starts, so
+      what they import and none of them exports comes from the kernel. Also recorded: for each export,
+      the stock modules in <stock dir> and the --scan dirs (vendor_dlkm) that import it; the exports
+      of the modules they depend on; and the kernel's CRCs as the first-stage modules import them
   ko_abi.py check <reference.json> <new dir>
       compares <new dir>/<module>.ko with the reference for every module in it; exit 0 = drop-in
-      replacement, 1 = not, 2 = usage or file error
-Run with python3 -I; standard library only.
+      replacement, 1 = not, 2 = usage or file error, or a crash (never a verdict)
+Run with python3 -I; standard library only. dlkm_swap.py uses reference() and compare().
 """
 import json
 import os
@@ -32,12 +41,13 @@ LIST_MODINFO = ('alias', 'softdep', 'import_ns')
 
 
 class Ko:
-    def __init__(self, path):
+    def __init__(self, path, data=None):
         self.path = path
-        with open(path, 'rb') as f:
-            self.b = f.read()
-        b = self.b
-        if b[:4] != b'\x7fELF' or b[4] != 2 or b[5] != 1:
+        if data is None:
+            with open(path, 'rb') as f:
+                data = f.read()
+        self.b = b = bytes(data)
+        if len(b) < 64 or b[:4] != b'\x7fELF' or b[4] != 2 or b[5] != 1:
             raise ValueError(f'{path}: not a little-endian ELF64 file')
         (shoff,) = struct.unpack_from('<Q', b, 0x28)
         shentsize, shnum, shstrndx = struct.unpack_from('<HHH', b, 0x3A)
@@ -49,7 +59,7 @@ class Ko:
         for s in self.sh:
             s['n'] = self._str(self.sh[shstrndx]['off'], s['name'])
         self.by = {s['n']: s for s in self.sh}
-        self._syms = None
+        self._syms = self._exports = self._undefined = None
 
     def _str(self, base, idx):
         end = self.b.index(b'\0', base + idx)
@@ -78,20 +88,30 @@ class Ko:
         return out
 
     def exports(self):
-        """name -> [crc, 'gpl' or ''] from the __crc_<sym> labels in __kcrctab / __kcrctab_gpl"""
-        out = {}
-        for name, shndx, value in self.symbols():
-            if name.startswith('__crc_') and 0 < shndx < 0xff00:
-                sec = self.sh[shndx]
-                crc = struct.unpack_from('<I', self.b, sec['off'] + value)[0]
-                out[name[6:]] = ['%#010x' % crc, 'gpl' if 'gpl' in sec['n'] else '']
-        for name, shndx, _value in self.symbols():  # an export without a CRC still counts
-            if name.startswith('__ksymtab_') and not name.startswith('__ksymtab_strings') and shndx:
-                out.setdefault(name[len('__ksymtab_'):], [None, ''])
-        return out
+        """name -> [crc, 'gpl' or '', namespace]: the CRC from the __crc_<sym> label in __kcrctab or
+        __kcrctab_gpl, the namespace from the __kstrtabns_<sym> string ('' = none, None = not found)"""
+        if self._exports is None:
+            ns, out = {}, {}
+            for name, shndx, value in self.symbols():
+                if name.startswith('__kstrtabns_') and 0 < shndx < 0xff00:
+                    ns[name[len('__kstrtabns_'):]] = self._str(self.sh[shndx]['off'], value)
+            for name, shndx, value in self.symbols():
+                if name.startswith('__crc_') and 0 < shndx < 0xff00:
+                    sec = self.sh[shndx]
+                    crc = struct.unpack_from('<I', self.b, sec['off'] + value)[0]
+                    out[name[6:]] = ['%#010x' % crc, 'gpl' if 'gpl' in sec['n'] else '']
+            for name, shndx, _value in self.symbols():  # an export without a CRC still counts
+                if name.startswith('__ksymtab_') and not name.startswith('__ksymtab_strings') and shndx:
+                    out.setdefault(name[len('__ksymtab_'):], [None, ''])
+            for sym, v in out.items():
+                v.append(ns.get(sym))
+            self._exports = out
+        return self._exports
 
     def undefined(self):
-        return sorted({n for n, shndx, _v in self.symbols() if shndx == 0 and n})
+        if self._undefined is None:
+            self._undefined = frozenset(n for n, shndx, _v in self.symbols() if shndx == 0 and n)
+        return self._undefined
 
     def modinfo(self):
         out = {}
@@ -112,12 +132,136 @@ class Ko:
             'modinfo': info,
             'imports': self.imports(),
             'exports': self.exports(),
-            'undefined': self.undefined(),
+            'undefined': sorted(self.undefined()),
         }
 
 
-def kos(d):
-    return sorted(os.path.join(d, f) for f in os.listdir(d) if f.endswith('.ko'))
+def load_dir(d):
+    """{module name: Ko} for every .ko file in d"""
+    if not os.path.isdir(d):
+        raise OSError(f'{d}: no such folder')
+    return {f[:-3]: Ko(os.path.join(d, f)) for f in sorted(os.listdir(d)) if f.endswith('.ko')}
+
+
+def depends(iface):
+    return [d for d in ','.join(iface['modinfo'].get('depends', [])).split(',') if d]
+
+
+def fmt(export):
+    crc, lic, ns = export
+    return (f'(CRC {crc}, {"GPL-only" if lic else "any license"},'
+            f' namespace {(ns or "-") if ns is not None else "unknown"})')
+
+
+def reference(stock, names, scan=None, note=''):
+    """The reference for the named modules. stock: {name: Ko} of the first-stage modules (vendor_boot's
+    dlkm lib/modules); scan: {name: Ko} of other stock modules that may import from them."""
+    scanned = dict(scan or {})
+    scanned.update(stock)
+    ref = {'note': note, 'scanned_modules': len(scanned), 'modules': {}}
+    for n in names:
+        if n not in stock:
+            raise ValueError(f'{n}.ko is not among the stock modules')
+        iface = stock[n].interface()
+        iface['importers'] = {sym: sorted(m for m, o in scanned.items() if m != n and sym in o.undefined())
+                              for sym in iface['exports']}
+        ref['modules'][n] = iface
+    # A new import of a rebuilt module (code the option switches on) is only safe from a module it
+    # already depends on, or from the kernel: record their CRCs the way the stock modules see them.
+    # Only the first-stage modules count for the kernel's: a later one may import from system_dlkm.
+    deps = sorted({d for m in ref['modules'].values() for d in depends(m)})
+    missing = [d for d in deps if d not in stock]
+    if missing:
+        raise ValueError('depended on, but not among the stock modules: ' + ' '.join(missing))
+    ref['providers'] = {d: stock[d].exports() for d in deps}
+    exported = {s for o in stock.values() for s in o.exports()}
+    kernel, clash = {}, set()
+    for o in stock.values():
+        for s, crc in o.imports().items():
+            if s not in exported and kernel.setdefault(s, crc) != crc:
+                clash.add(s)
+    ref['kernel'] = {s: crc for s, crc in kernel.items() if s not in clash}
+    if clash:
+        ref['kernel_crc_disagreements'] = sorted(clash)
+    return ref
+
+
+def compare(ref, new):
+    """Check the rebuilt modules (new: {name: Ko}) against a reference. Returns the report lines and
+    the number of modules that are not drop-in replacements (a missing one counts)."""
+    providers, kernel = ref.get('providers', {}), ref.get('kernel', {})
+    # on the phone the rebuilt modules take the place of the stock ones among providers and importers
+    rebuilt = {n: new[n] for n in ref['modules'] if n in new}
+    lines, failed = [], 0
+    for n, want in sorted(ref['modules'].items()):
+        if n not in rebuilt:
+            lines.append(f'== {n}.ko: MISSING')
+            failed += 1
+            continue
+        ko = rebuilt[n]
+        got = ko.interface()
+        bad, note = [], []
+        if got['vermagic_flags'] != want['vermagic_flags']:
+            bad.append(f'vermagic flags "{got["vermagic_flags"]}", stock "{want["vermagic_flags"]}"')
+        if got['this_module_size'] != want['this_module_size']:
+            bad.append(f'struct module size {got["this_module_size"]}, stock {want["this_module_size"]}')
+        for k in STRICT_MODINFO:
+            if got['modinfo'].get(k, []) != want['modinfo'].get(k, []):
+                bad.append(f'modinfo {k} {got["modinfo"].get(k)}, stock {want["modinfo"].get(k)}')
+        gi, wi, used = got['imports'], want['imports'], ko.undefined()
+        for s in sorted(set(gi) & set(wi)):
+            if gi[s] != wi[s]:
+                bad.append(f'import {s} CRC {gi[s]}, stock {wi[s]}')
+        if 'module_layout' in wi and 'module_layout' not in gi:
+            bad.append('no module_layout entry, so the loader would not check the struct module layout')
+        import_ns = set(got['modinfo'].get('import_ns', []))
+        for s in sorted(set(gi) - set(wi)):
+            src, why = None, 'no module it depends on, and not the kernel, offers it with this CRC'
+            for d in depends(want):
+                e = (rebuilt[d].exports() if d in rebuilt else providers.get(d, {})).get(s)
+                if e and e[0] == gi[s]:
+                    if not e[2] or e[2] in import_ns:
+                        src = d
+                        break
+                    why = f'{d} offers it in namespace {e[2]}, which the module does not import'
+            if src is None and kernel.get(s) == gi[s]:
+                src = 'the kernel'
+            if src:
+                note.append(f'new import {s} {gi[s]} from {src}, the CRC the stock modules use')
+            else:
+                bad.append(f'new import {s} {gi[s]}: {why}')
+        unversioned = sorted(used - set(gi))
+        if unversioned and '__versions' not in ko.by:
+            bad.append('no __versions section: the loader refuses a module without one')
+        elif unversioned:
+            bad.append(f'{len(unversioned)} symbol(s) used without a __versions entry, so the loader would not'
+                       ' check their CRC: ' + ' '.join(unversioned[:8]) + (' ...' if len(unversioned) > 8 else ''))
+        dropped = sorted(set(wi) - set(gi) - used - {'module_layout'})
+        if dropped:
+            note.append('no longer imports ' + ' '.join(dropped))
+        ge, we = got['exports'], want['exports']
+        for s in sorted(set(ge) & set(we)):
+            if ge[s] != we[s]:
+                bad.append(f'export {s} {fmt(ge[s])}, stock {fmt(we[s])}')
+        for s in sorted(set(ge) - set(we)):
+            bad.append(f'new export {s}')
+        for s in sorted(set(we) - set(ge)):
+            # a rebuilt importer that no longer uses the symbol does not count
+            users = [m for m in want['importers'].get(s, []) if not (m in rebuilt and s not in rebuilt[m].undefined())]
+            if users:
+                bad.append(f'export {s} removed, but imported by {", ".join(users)}')
+            else:
+                note.append(f'export {s} removed (no stock module imports it)')
+        same_i = sum(1 for s in set(gi) & set(wi) if gi[s] == wi[s])
+        same_e = sum(1 for s in set(ge) & set(we) if ge[s] == we[s])
+        lines.append(f'== {n}.ko: imports {same_i}/{len(wi)} stock CRCs, exports {same_e}/{len(we)} as stock,'
+                     f' struct module {got["this_module_size"]}, depends {",".join(depends(got)) or "-"}')
+        lines += ['   note: ' + x for x in note] + ['   FAIL: ' + x for x in bad]
+        failed += bool(bad)
+    total = len(ref['modules'])
+    lines.append(f'RESULT: {"PASS" if not failed else "FAIL"} - {total - failed} of {total} modules are drop-in'
+                 ' replacements for the stock ones')
+    return lines, failed
 
 
 def dump(argv):
@@ -131,22 +275,14 @@ def dump(argv):
             key = None
         else:
             pos.append(a)
-    if len(pos) < 2:
+    if len(pos) < 2 or key:
         print(__doc__, file=sys.stderr)
         return 2
-    stock_dir, names = pos[0], pos[1:]
-    scanned = {}
-    for d in [stock_dir] + opts['--scan']:
-        for p in kos(d):
-            scanned.setdefault(os.path.basename(p)[:-3], Ko(p))
-    ref = {'note': ' '.join(opts['--note']), 'scanned_modules': len(scanned), 'modules': {}}
-    for n in names:
-        k = Ko(os.path.join(stock_dir, n + '.ko'))
-        iface = k.interface()
-        iface['importers'] = {
-            sym: sorted(m for m, o in scanned.items() if m != n and sym in o.undefined())
-            for sym in iface['exports']}
-        ref['modules'][n] = iface
+    scan = {}
+    for d in opts['--scan']:
+        for n, k in load_dir(d).items():
+            scan.setdefault(n, k)
+    ref = reference(load_dir(pos[0]), pos[1:], scan, ' '.join(opts['--note']))
     json.dump(ref, sys.stdout, indent=1, sort_keys=True)
     print()
     return 0
@@ -156,62 +292,11 @@ def check(argv):
     if len(argv) != 2:
         print(__doc__, file=sys.stderr)
         return 2
-    if not os.path.isdir(argv[1]):
-        raise OSError(f'{argv[1]}: no such folder')
     with open(argv[0]) as f:
         ref = json.load(f)
+    lines, failed = compare(ref, load_dir(argv[1]))
     print(f'reference: {os.path.basename(argv[0])} ({ref.get("note", "")})')
-    failed = 0
-    for n, want in sorted(ref['modules'].items()):
-        path = os.path.join(argv[1], n + '.ko')
-        bad, note = [], []
-        if not os.path.isfile(path):
-            print(f'== {n}.ko: MISSING')
-            failed += 1
-            continue
-        got = Ko(path).interface()
-        if got['vermagic_flags'] != want['vermagic_flags']:
-            bad.append(f'vermagic flags "{got["vermagic_flags"]}", stock "{want["vermagic_flags"]}"')
-        if got['this_module_size'] != want['this_module_size']:
-            bad.append(f'struct module size {got["this_module_size"]}, stock {want["this_module_size"]}')
-        for k in STRICT_MODINFO:
-            if got['modinfo'].get(k, []) != want['modinfo'].get(k, []):
-                bad.append(f'modinfo {k} {got["modinfo"].get(k)}, stock {want["modinfo"].get(k)}')
-        gi, wi = got['imports'], want['imports']
-        for s in sorted(set(gi) & set(wi)):
-            if gi[s] != wi[s]:
-                bad.append(f'import {s} CRC {gi[s]}, stock {wi[s]}')
-        for s in sorted(set(gi) - set(wi)):
-            bad.append(f'new import {s} {gi[s]}')
-        dropped = sorted(set(wi) - set(gi))
-        if dropped:
-            note.append('no longer imports ' + ' '.join(dropped))
-        for s in sorted(set(got['undefined']) - set(want['undefined']) - set(gi)):
-            bad.append(f'new undefined symbol without a CRC: {s}')
-        ge, we = got['exports'], want['exports']
-        for s in sorted(set(ge) & set(we)):
-            if ge[s] != we[s]:
-                bad.append(f'export {s} {ge[s]}, stock {we[s]}')
-        for s in sorted(set(ge) - set(we)):
-            bad.append(f'new export {s}')
-        for s in sorted(set(we) - set(ge)):
-            users = want['importers'].get(s, [])
-            if users:
-                bad.append(f'export {s} removed, but imported by {", ".join(users)}')
-            else:
-                note.append(f'export {s} removed (no stock module imports it)')
-        same_i = sum(1 for s in set(gi) & set(wi) if gi[s] == wi[s])
-        same_e = sum(1 for s in set(ge) & set(we) if ge[s] == we[s])
-        print(f'== {n}.ko: imports {same_i}/{len(wi)} stock CRCs, exports {same_e}/{len(we)} stock CRCs,'
-              f' struct module {got["this_module_size"]}, depends {",".join(got["modinfo"].get("depends", [])) or "-"}')
-        for x in note:
-            print('   note: ' + x)
-        for x in bad:
-            print('   FAIL: ' + x)
-        failed += bool(bad)
-    total = len(ref['modules'])
-    print(f'RESULT: {"PASS" if not failed else "FAIL"} - {total - failed} of {total} modules are drop-in'
-          ' replacements for the stock ones')
+    print('\n'.join(lines))
     return 1 if failed else 0
 
 
@@ -221,8 +306,8 @@ def main(argv):
             return dump(argv[2:])
         if len(argv) > 1 and argv[1] == 'check':
             return check(argv[2:])
-    except (OSError, ValueError, KeyError, StopIteration) as e:
-        print(f'error: {e}', file=sys.stderr)
+    except Exception as e:  # a crash must never read as a verdict (exit 1)
+        print(f'ko_abi.py could not run: {e!r}', file=sys.stderr)
         return 2
     print(__doc__, file=sys.stderr)
     return 2

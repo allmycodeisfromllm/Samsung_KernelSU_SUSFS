@@ -16,7 +16,8 @@
 #   KSUN SUSFS NOMOUNT BBG UNICODEFIX DROIDSPACE MACVLAN NTSYNC BBRV3 IPV6_NAT TTL OPTIMIZATION
 #                 feature switches, "true"/"false"                       [all true]
 #   USB_LOCKSCREEN "true": CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION, plus the five vendor_boot USB
-#                 modules checked against stock in $OUT (actions/a556b/usb-modules)   [false]
+#                 modules checked against stock in $OUT/<name>-USB-lockscreen-modules-for-<firmware>
+#                 (actions/a556b/usb-modules/collect.sh)                    [false]
 #   OUT           where the AnyKernel3 zip and Image are copied          [$WS/dist]
 set -euo pipefail
 
@@ -338,18 +339,11 @@ cp -L "$ANYKERNEL3/Image" "$OUT/$NAME-Image"
 cp "$WS/ikconfig.txt" "$OUT/$NAME-ikconfig.txt"
 if [ "$USB_LOCKSCREEN" = true ]; then
   # actions/a556b/usb-modules: the five modules for vendor_boot's dlkm ramdisk, checked against stock
+  # by the same collect.sh; a failed check leaves them in $OUT as ...-CHECK-FAILED and stops here
   step "USB lock-screen modules"
-  grep -qx 'CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION=y' "$WS/ikconfig.txt" || { echo "the option is not in the built config"; exit 1; }
-  KB=$CONFIG/bazel-bin/projects/s5e8845/s5e8845_user U=$OUT/$NAME-USB-lockscreen-modules
-  rm -rf "$U"; mkdir -p "$U"
-  for m in drivers/usb/notify/usb_notify_layer.ko drivers/usb/notify/usb_notifier.ko \
-           drivers/usb/typec/manager/usb_typec_manager.ko drivers/usb/typec/sm/sm5714/pdic_sm5714.ko \
-           drivers/usb/typec/slsi/s2mf301/pdic_s2mf301.ko; do
-    cp -L "$KB/$m" "$U/"
-  done
-  (cd "$U" && sha256sum -- *.ko > SHA256SUMS)
-  A=$BUILDER/.github/actions/a556b/usb-modules
-  python3 -I "$A/ko_abi.py" check "$A/stock-A556BXXSABYI1.json" "$U" | tee "$U/abi-check.txt"
+  bash "$BUILDER/.github/actions/a556b/usb-modules/collect.sh" "$WS/ikconfig.txt" \
+    "$CONFIG/bazel-bin/projects/s5e8845/s5e8845_user" "$OUT" "$NAME" \
+    "Built locally with scripts/build-locally.sh from $SOURCE_REPO $SOURCE_TAG (${SOURCE_SHA:0:12}), kernel $NAME"
 fi
 step "done: $OUT/$NAME-AnyKernel3.zip"
 ls -la "$OUT"

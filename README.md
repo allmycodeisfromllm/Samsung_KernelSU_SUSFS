@@ -13,7 +13,7 @@ everything of ours lives in separate files so `git merge upstream/main` stays co
 | `.github/actions/a556b/toolchain` + `toolchain/manifest.tsv` | the AOSP Kleaf build system and prebuilts (clang-r487747c, build-tools, bazel, jdk11, sysroots) as pinned gitiles tarballs; on GitHub-hosted runners restored from the Actions cache, which the build jobs can only read and the `toolchain-cache` jobs fill |
 | `.github/actions/a556b/{build,ak3zip-prep,...}` | Bazel build of `//projects/s5e8845:s5e8845_user`, packaging with our AnyKernel3 ([allmycodeisfromllm/AK3-osm0sis](https://github.com/allmycodeisfromllm/AK3-osm0sis/tree/a556b), branch `a556b`, through its `pack.sh`), naming |
 | `patches/a556b/` | the small source edits WildKernels carry on their `SM-A556B-Oneui7` branch (include reorders the SUSFS patch needs) |
-| `.github/actions/a556b/usb-modules` | with `usb_lockscreen`: collects the five vendor_boot USB modules built with `CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION` and checks them with `ko_abi.py` against the stock modules (`stock-A556BXXSABYI1.json`: imports and exports with CRCs, struct module size, depends/alias) |
+| `.github/actions/a556b/usb-modules` | with `usb_lockscreen`: `collect.sh` (also run by `scripts/build-locally.sh`) collects the five vendor_boot USB modules built with `CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION` and checks them with `ko_abi.py` against the stock modules (`stock-A556BXXSABYI1.json`: imports and exports with CRCs and namespaces, struct module size, depends/alias); `dlkm_swap.py` puts them into a vendor_boot image |
 | `scripts/build-locally.sh` | the same sequence without Actions, for a shell in the container |
 | `.github/workflows/lkm-test.yml` + `lkm-test/` | the KSU-less LKM-test kernel for the KernelSU-Next LKM experiment (8 MB kernel log via `log_buf_len=8M`, so a failed module load can be read back), plus (best-effort) `lkmtest.ko`, KernelSU-Next's `kernelsu.ko` built from source against that kernel (`ksun_ref`), and upstream's `check_symbol` run for it and the official prebuilt module (`ksun_ci_run`) against the kernel's `vmlinux` |
 | `.github/workflows/sync-upstream.yml` | daily: fast-forward `main` from WildKernels and merge it into `a556b` (needs the `FORK_SYNC_TOKEN` secret) |
@@ -38,10 +38,18 @@ PID/CPU limits (those options would change the stock-module ABI), and SUSFS'
 `usb_lockscreen` turns off One UI 7's lock-screen USB restriction. Samsung only implements it in five
 modules the phone loads from vendor_boot (`usb_notify_layer`, `usb_notifier`, `usb_typec_manager`,
 `pdic_sm5714`, `pdic_s2mf301`), so the option does nothing to the kernel in the zip (only its embedded
-config changes). The run uploads those modules as `*-USB-lockscreen-modules` once they pass the
-check against the stock modules (otherwise as `*-USB-lockscreen-modules-CHECK-FAILED`, and the run
-fails). They replace the same-named files in vendor_boot's dlkm ramdisk (`lib/modules/`). A module that
-fails to load there stops the boot, so keep a copy of the vendor_boot image you change.
+config changes). The run uploads those modules as `*-USB-lockscreen-modules-for-A556BXXSABYI1` once
+they pass the check against that firmware's stock modules. If the check fails, they are uploaded as
+`*-CHECK-FAILED`, for a look only, and the run fails. If they cannot be collected or checked at all,
+nothing is uploaded. A release attaches them as a second zip. They replace the same-named files in
+vendor_boot's dlkm ramdisk (`lib/modules/`):
+
+    python3 -I .github/actions/a556b/usb-modules/dlkm_swap.py vendor_boot.img <modules folder> vendor_boot-usb.img
+
+checks them again against the modules of that image (stock, or one with a custom recovery in it),
+refuses if they are not drop-in replacements, and changes nothing else in it. `--scan <folder>` adds
+modules that may import from them, such as vendor_dlkm's. A module that fails to load in vendor_boot's
+first stage stops the boot, so keep a copy of the vendor_boot image you change.
 
 ---
 

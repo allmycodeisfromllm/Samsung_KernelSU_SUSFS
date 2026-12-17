@@ -24,8 +24,9 @@ name: Build A556B kernel
 # usb_lockscreen turns off Samsung's lock-screen USB restriction with
 # CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION. The restriction lives only in five modules the phone
 # loads from vendor_boot, not in the kernel the zip carries, so they come as a separate artifact,
-# checked against the stock modules they replace (.github/actions/a556b/usb-modules); they go into
-# vendor_boot's dlkm ramdisk.
+# <FILE_NAME>-USB-lockscreen-modules-for-<firmware>, checked against that firmware's stock modules
+# (.github/actions/a556b/usb-modules); dlkm_swap.py there puts them into vendor_boot's dlkm ramdisk.
+# A release carries them as a second zip.
 #
 # On GitHub-hosted runners the Kleaf toolchain (1.7 GB compressed) comes from the
 # repository's Actions cache instead of a 7-minute googlesource download. The build job
@@ -192,6 +193,7 @@ jobs:
     outputs:
       ak3_zip: ${{ steps.ak3.outputs.name }}
       ak3_sha: ${{ steps.deps.outputs.ak3_sha }}
+      usb_artifact: ${{ steps.usb.outputs.artifact }}
 
     steps:
       - name: Check the larger runner is reachable
@@ -387,7 +389,7 @@ jobs:
         if: inputs.usb_lockscreen && steps.usb.outputs.dir != ''
         uses: actions/upload-artifact@v6
         with:
-          name: ${{ env.FILE_NAME }}-USB-lockscreen-modules${{ steps.usb.outputs.result != 'PASS' && '-CHECK-FAILED' || '' }}
+          name: ${{ steps.usb.outputs.artifact }}
           path: ${{ steps.usb.outputs.dir }}
           if-no-files-found: error
 
@@ -441,14 +443,19 @@ jobs:
             if [ -n "${AK3_ZIP:-}" ] && [ -f "$AK3_ZIP" ]; then
               echo "- zip: ${AK3_ZIP##*/}, $(stat -c %s "$AK3_ZIP") bytes, sha256 \`$(sha256sum "$AK3_ZIP" | cut -d' ' -f1)\`, artifact: ${AK3_ARTIFACT_URL:-not uploaded}"
             fi
-            if [ -f usb-modules/abi-check.txt ]; then
-              echo "- USB lock-screen modules (for vendor_boot): $(tail -n1 usb-modules/abi-check.txt), artifact: ${USB_ARTIFACT_URL:-not uploaded}"
+            if [ "${{ inputs.usb_lockscreen }}" = true ]; then
+              if [ -n "${USB_DIR:-}" ] && [ -f "$USB_DIR/abi-check.txt" ]; then
+                echo "- USB lock-screen modules for vendor_boot: $(tail -n1 "$USB_DIR/abi-check.txt"); ${USB_DIR##*/}: ${USB_ARTIFACT_URL:-not uploaded}"
+              else
+                echo "- USB lock-screen modules: not collected (see the log of that step)"
+              fi
             fi
             if [ -f patch-rejects/index.txt ]; then echo "- rejected hunks:"; sed 's/^/  - /' patch-rejects/index.txt; fi
           } >> "$GITHUB_STEP_SUMMARY"
         env:
           AK3_ARTIFACT_URL: ${{ steps.ak3_upload.outputs.artifact-url }}
           USB_ARTIFACT_URL: ${{ steps.usb_upload.outputs.artifact-url }}
+          USB_DIR: ${{ steps.usb.outputs.dir }}
 
   release:
     runs-on: ubuntu-latest
@@ -475,6 +482,15 @@ jobs:
           name: ${{ needs.build.outputs.ak3_zip }}
           path: ./downloaded-artifacts
           skip-decompress: true
+
+      # The build job only succeeds when they passed the check against the stock modules. A folder
+      # artifact, so it is unpacked here (Publish checks the files and zips them again).
+      - name: Download USB lock-screen modules
+        if: inputs.usb_lockscreen && needs.build.outputs.usb_artifact != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.build.outputs.usb_artifact }}
+          path: ./usb-modules
 
       - name: Next tag
         env:
@@ -514,6 +530,7 @@ jobs:
             [ "${{ inputs.ipv6_nat }}" = true ] && echo "- IP sets and IPv6 NAT"
             [ "${{ inputs.ttl }}" = true ] && echo "- TTL/HL targets"
             [ "${{ inputs.optimization }}" = true ] && echo "- WildKernels optimization patches - https://github.com/WildKernels/kernel_patches"
+            [ "${{ inputs.usb_lockscreen }}" = true ] && echo "- USB data on the lock screen (CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION). Samsung's restriction lives in five modules in vendor_boot, which the AnyKernel3 zip does not touch: they are in $USB_ARTIFACT.zip, checked against the stock modules of firmware ${USB_ARTIFACT##*-for-} only. Without them the restriction stays on; README.txt inside says how to put them into vendor_boot."
             echo "- LTO: ${{ inputs.lto }}"
             echo
             echo "Revisions at build time:"
@@ -525,11 +542,13 @@ jobs:
           } > release_body.md
         env:
           AK3_SHA: ${{ needs.build.outputs.ak3_sha }}
+          USB_ARTIFACT: ${{ needs.build.outputs.usb_artifact }}
 
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
           AK3_ZIP: ${{ needs.build.outputs.ak3_zip }}
+          USB_ARTIFACT: ${{ needs.build.outputs.usb_artifact }}
         run: |
           set -euo pipefail
           # download-artifact saves a raw file under the name the blob storage reports (or just
@@ -544,5 +563,20 @@ jobs:
           unzip -tq "./$AK3_ZIP"
           ls -la "./$AK3_ZIP"
           sha256sum "./$AK3_ZIP"
+          assets=("./$AK3_ZIP")
+          if [ "${{ inputs.usb_lockscreen }}" = true ]; then
+            if [ -z "$USB_ARTIFACT" ] || [ ! -f usb-modules/SHA256SUMS ] || [ ! -f usb-modules/abi-check.txt ]; then
+              echo "::error::the USB lock-screen modules '$USB_ARTIFACT' were not downloaded"
+              exit 1
+            fi
+            (cd usb-modules && sha256sum -c SHA256SUMS)
+            if ! tail -n1 usb-modules/abi-check.txt | grep -q '^RESULT: PASS '; then
+              echo "::error::the USB lock-screen modules did not pass the check against the stock modules"
+              exit 1
+            fi
+            (cd usb-modules && zip -q -X "../$USB_ARTIFACT.zip" ./*.ko SHA256SUMS abi-check.txt README.txt)
+            unzip -l "./$USB_ARTIFACT.zip"
+            assets+=("./$USB_ARTIFACT.zip")
+          fi
           prerelease=""; [ "${{ inputs.release_type }}" = "Pre-Release" ] && prerelease="--prerelease"
-          gh release create "$NEW_TAG" "./$AK3_ZIP" $prerelease --title "SM-A556B kernel $NEW_TAG" --notes-file release_body.md
+          gh release create "$NEW_TAG" "${assets[@]}" $prerelease --title "SM-A556B kernel $NEW_TAG" --notes-file release_body.md
