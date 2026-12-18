@@ -28,6 +28,12 @@ name: Build A556B kernel
 # (.github/actions/a556b/usb-modules); dlkm_swap.py there puts them into vendor_boot's dlkm ramdisk.
 # A release carries them as a second zip.
 #
+# Branch a556b-apatch: builds the base kernel for APatch instead of KernelSU-Next. apatch (on by
+# default here) runs the configs action without KernelSU: Samsung security (UH/RKP/KDP/DEFEX/
+# PROCA/FIVE) off, KALLSYMS/KALLSYMS_ALL on. ksun/susfs/nomount default to off, and the job stops
+# if apatch and ksun are both on (two root solutions in one kernel conflict). The Image is meant
+# to be patched with APatch afterwards: the zip on its own flashes an unrooted kernel.
+#
 # On GitHub-hosted runners the Kleaf toolchain (1.7 GB compressed) comes from the
 # repository's Actions cache instead of a 7-minute googlesource download. The build job
 # pipes third-party scripts into bash (KernelSU-Next, SUSFS, NoMount, BBG), so it may only
@@ -77,18 +83,22 @@ on:
         required: false
         type: string
         default: -Wild
+      apatch:
+        description: APatch base kernel - Samsung security off and KALLSYMS/KALLSYMS_ALL on without KernelSU (patch the Image with APatch afterwards; cannot be combined with ksun)
+        type: boolean
+        default: true
       ksun:
-        description: KernelSU-Next (latest maintainer commit at build time)
+        description: KernelSU-Next (latest maintainer commit at build time) - off on this APatch branch
         type: boolean
-        default: true
+        default: false
       susfs:
-        description: SUSFS (pershoot's dev-susfs KSU-Next + susfs4ksu gki-android14-6.1)
+        description: SUSFS (pershoot's dev-susfs KSU-Next + susfs4ksu gki-android14-6.1), needs ksun
         type: boolean
-        default: true
+        default: false
       nomount:
-        description: NoMount
+        description: NoMount, needs ksun
         type: boolean
-        default: true
+        default: false
       bbg:
         description: Baseband Guard
         type: boolean
@@ -200,6 +210,12 @@ jobs:
         if: inputs.runner == 'github-large' && github.event.repository.owner.type != 'Organization'
         run: |
           echo "::error::runner=github-large needs a repository owned by an organization (this one belongs to a ${{ github.event.repository.owner.type }} account): larger runners only exist for organizations on GitHub Team or Enterprise Cloud. Transfer the repository to the organization, or pick runner=github."
+          exit 1
+
+      - name: APatch and KernelSU-Next are exclusive
+        if: inputs.apatch && inputs.ksun
+        run: |
+          echo "::error::apatch builds the base kernel for APatch, which must not also carry KernelSU-Next (two root solutions in one kernel conflict). Turn off apatch or ksun."
           exit 1
 
       - name: Checkout builder
@@ -319,8 +335,8 @@ jobs:
         if: inputs.optimization
         uses: ./.github/actions/optimization
 
-      - name: Kernel configuration (root support, Samsung security off)
-        if: inputs.ksun
+      - name: Kernel configuration (root support, Samsung security off, KALLSYMS on)
+        if: inputs.ksun || inputs.apatch
         uses: ./.github/actions/configs
 
       - name: Kernel name
@@ -334,6 +350,7 @@ jobs:
       - name: Artifact name
         uses: ./.github/actions/a556b/file-name
         with:
+          apatch: ${{ inputs.apatch }}
           ksun: ${{ inputs.ksun }}
           susfs: ${{ inputs.ksun && inputs.susfs }}
           nomount: ${{ inputs.ksun && inputs.nomount }}
@@ -357,6 +374,24 @@ jobs:
       - name: Prepare AnyKernel3
         id: ak3
         uses: ./.github/actions/a556b/ak3zip-prep
+
+      # Prepare AnyKernel3 already stops on Samsung security left on; this adds what APatch needs.
+      - name: Check the APatch requirements in the built Image
+        if: inputs.apatch
+        run: |
+          fail=0
+          for want in CONFIG_KALLSYMS CONFIG_KALLSYMS_ALL; do
+            if ! grep -q "^$want=y" ikconfig.txt; then
+              echo "::error::$want is not enabled in the built Image (APatch needs it)"; fail=1
+            fi
+          done
+          if grep -q '^CONFIG_KSU=y' ikconfig.txt; then
+            echo "::error::CONFIG_KSU is enabled: an APatch base kernel must not carry KernelSU"; fail=1
+          fi
+          if [ "$fail" = 0 ]; then
+            echo "APatch requirements met: KALLSYMS and KALLSYMS_ALL on, no KernelSU, Samsung security off"
+          fi
+          exit "$fail"
 
       # The flashable zip itself, not a zip around it: with archive false the artifact is
       # named after the file, <FILE_NAME>-AnyKernel3.zip (name only feeds the action's log).
@@ -431,6 +466,9 @@ jobs:
             echo "- source: ${SOURCE_TAG:-?} (\`${SOURCE_SHA:-?}\`) of allmycodeisfromllm/A556B-source @ \`${{ inputs.source_ref }}\`"
             echo "- runner: ${{ inputs.runner == 'github-large' && format('kernel-{0}', inputs.large_size) || inputs.runner }}, LTO: ${{ inputs.lto }}"
             echo "- Kleaf toolchain: ${{ steps.toolchain.outputs.source || 'not installed' }}"
+            if [ "${{ inputs.apatch }}" = true ]; then
+              echo "- APatch base kernel (no KernelSU): patch it with APatch before use, the zip on its own flashes an unrooted kernel"
+            fi
             if [ -d "$CONFIG/kernel/KernelSU-Next" ]; then
               echo "- KernelSU-Next: $(git -C "$CONFIG/kernel/KernelSU-Next" rev-parse HEAD) (${KSU_GIT_TAG:-} / ${KSU_VERSION:-})"
             fi

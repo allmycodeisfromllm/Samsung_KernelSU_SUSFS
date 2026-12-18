@@ -1,6 +1,9 @@
 name: set file name for ak3zip
 description: artifact name from the source tag and the enabled features
 inputs:
+  apatch:
+    required: false
+    default: "false"
   ksun:
     required: true
   susfs:
@@ -30,6 +33,7 @@ runs:
       run: |
         ARTIFACT_BASE="SM-A556B-${SOURCE_TAG}"
         FILE_NAME="${ARTIFACT_BASE}"
+        [[ "${{ inputs.apatch }}" == "true" ]] && FILE_NAME="${FILE_NAME}-APatch"
         [[ "${{ inputs.ksun }}" == "true" ]] && FILE_NAME="${FILE_NAME}-KSUN${KSU_VERSION:-}"
         [[ "${{ inputs.susfs }}" == "true" ]] && FILE_NAME="${FILE_NAME}-SUSFS"
         [[ "${{ inputs.nomount }}" == "true" ]] && FILE_NAME="${FILE_NAME}-NM"
