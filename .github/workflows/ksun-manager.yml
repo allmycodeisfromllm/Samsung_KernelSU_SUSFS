@@ -5,8 +5,8 @@ name: Build KernelSU-Next manager
 # managers=own obeys this app only.
 #
 # build  follows KernelSU-Next's build-manager-ci.yml, ksud.yml, ksuinit.yml and ddk-lkm-*.yml, but
-#        only for arm64 and android14-6.1: ksuinit, the two kernel modules for LKM mode, ksud with
-#        those packed in, then the app under a package name of our own, unsigned. This job runs other
+#        only for arm64 and android14-6.1: ksuinit, the kernel modules for LKM mode, ksud with those
+#        packed in, then the app under a package name of our own, unsigned. This job runs other
 #        people's code (KernelSU-Next, Rust crates, Gradle plugins, container images), so it has no
 #        secrets, a read-only token and no access to the Actions cache.
 # sign   is the only job that gets the key, from the protected environment ksun-manager-signing,
@@ -105,8 +105,9 @@ jobs:
             exit 1
           fi
 
-      # kernelsu.ko and the SUSFS module that LKM mode loads: ksud packs whatever lies in its
-      # bin/aarch64. Other kernel versions are left out, the A55 has android14-6.1.
+      # For LKM mode: ksud packs whatever lies in its bin/aarch64. Other kernel versions are left out,
+      # the A55 has android14-6.1. The SUSFS module is optional: ksud only loads it on request and
+      # never on a kernel with SUSFS built in, like ours, and dev-susfs does not always compile it.
       - name: Kernel modules for LKM mode
         run: |
           set -euo pipefail
@@ -115,11 +116,14 @@ jobs:
             -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0="$PWD" \
             "$DDK_IMAGE" bash -euc '
               trap "chown -R $OWNER .." EXIT
+              packed=../userspace/ksud/bin/aarch64/android14-6.1
               CONFIG_KSU=m CC=clang make
-              make -C "$KDIR" M="$PWD/susfs" ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 modules -j"$(nproc)"
-              for ko in kernelsu.ko susfs/susfs_guard_lkm.ko; do
-                llvm-strip -d -o "../userspace/ksud/bin/aarch64/android14-6.1_${ko##*/}" "$ko"
-              done
+              llvm-strip -d -o "${packed}_kernelsu.ko" kernelsu.ko
+              if make -C "$KDIR" M="$PWD/susfs" ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 modules -j"$(nproc)"; then
+                llvm-strip -d -o "${packed}_susfs_guard_lkm.ko" susfs/susfs_guard_lkm.ko
+              else
+                echo "::warning::susfs_guard_lkm.ko does not compile at this commit and is left out of the app"
+              fi
             ' | tee "$RUNNER_TEMP/lkm.log"
           docker system prune -af > /dev/null # the image takes several GB, the later steps need room
           grep -qxF -- "-- KernelSU-Next version: $KSU_VERSION" "$RUNNER_TEMP/lkm.log"
@@ -185,10 +189,11 @@ jobs:
           "$tools/aapt2" dump badging "$apk" > badging.txt
           head -n1 badging.txt
           grep -q "^package: name='$MANAGER_PACKAGE' versionCode='$KSU_VERSION' " badging.txt || { echo "::error::not $MANAGER_PACKAGE version $KSU_VERSION"; exit 1; }
-          # ksud: its version line holds the UAPI number it was built with, and both modules are inside
+          # ksud: its version line holds the UAPI number it was built with, and the modules are inside
           unzip -p "$apk" lib/arm64-v8a/libksud.so > ksud
           strings -n 8 ksud | grep -oE "[0-9A-Za-z.-]+ \(uapi: $KSU_UAPI\)" || { echo "::error::ksud does not report UAPI $KSU_UAPI"; exit 1; }
-          for ko in android14-6.1_kernelsu.ko android14-6.1_susfs_guard_lkm.ko; do
+          modules=$(cd KernelSU-Next/userspace/ksud/bin/aarch64 && echo *.ko)
+          for ko in $modules; do
             grep -qaF "$ko" ksud || { echo "::error::$ko is not packed into ksud"; exit 1; }
           done
           verdict=$("$tools/apksigner" verify "$apk" 2>&1 || true)
@@ -199,7 +204,7 @@ jobs:
             echo "## KernelSU-Next manager $KSU_VERSION, UAPI $KSU_UAPI (unsigned)"
             echo "- KernelSU-Next: pershoot/KernelSU-Next @ \`$KSUN_SHA\` ($KSU_GIT_TAG)"
             echo "- package: \`$MANAGER_PACKAGE\`, sha256 \`$(sha256sum "$apk" | cut -d' ' -f1)\`"
-            echo "- the kernel modules inside, for LKM mode, trust: \`$KSU_MANAGER_LIST\`"
+            echo "- inside for LKM mode: $modules, trusting \`$KSU_MANAGER_LIST\`"
             echo "- before you approve the signing: commit, version and UAPI should be those in the kernel run's summary"
           } >> "$GITHUB_STEP_SUMMARY"
 
