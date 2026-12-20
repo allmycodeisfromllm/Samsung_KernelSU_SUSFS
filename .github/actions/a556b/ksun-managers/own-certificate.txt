@@ -3,3 +3,4 @@
 #
 # This is public, it can be read from every APK signed with the key. The key itself belongs only to
 # its owner and, as a secret, to the protected GitHub environment ksun-manager-signing.
+0x2c6:abfbfe422f7b0c86db7cd9f13ca7b52a174048cdf8375e568e4442b096cc14a2

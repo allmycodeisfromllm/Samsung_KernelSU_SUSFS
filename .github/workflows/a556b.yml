@@ -94,7 +94,7 @@ on:
         required: true
         type: choice
         options: [official, own+official, own]
-        default: official
+        default: own
       nomount:
         description: NoMount
         type: boolean

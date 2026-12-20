@@ -62,7 +62,7 @@ A KernelSU-Next manager refuses a kernel whose UAPI version is older than its ow
 required"), and a kernel only obeys a manager app whose certificate was built into it.
 `ksun-manager.yml` builds the app from the commit a kernel was built from and signs it with our own
 key. `managers` in `a556b.yml` sets whom the kernel obeys: the official apps (`official`), ours as
-well (`own+official`) or ours only (`own`).
+well (`own+official`) or ours only (`own`, the default).
 
 For an update:
 

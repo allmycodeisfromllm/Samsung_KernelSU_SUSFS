@@ -16,7 +16,7 @@
 #   KSUN SUSFS NOMOUNT BBG UNICODEFIX DROIDSPACE MACVLAN NTSYNC BBRV3 IPV6_NAT TTL OPTIMIZATION
 #                 feature switches, "true"/"false"                       [all true]
 #   MANAGERS      KernelSU-Next manager apps the kernel obeys: official | own+official | own
-#                 (actions/a556b/ksun-managers/trust.sh)                   [official]
+#                 (actions/a556b/ksun-managers/trust.sh)                        [own]
 #   USB_LOCKSCREEN "true": CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION, plus the five vendor_boot USB
 #                 modules checked against stock in $OUT/<name>-USB-lockscreen-modules-for-<firmware>
 #                 (actions/a556b/usb-modules/collect.sh)                    [false]
@@ -33,7 +33,7 @@ OUT=${OUT:-$WS/dist}
 for v in KSUN SUSFS NOMOUNT BBG UNICODEFIX DROIDSPACE MACVLAN NTSYNC BBRV3 IPV6_NAT TTL OPTIMIZATION; do
   eval ": \${$v:=true}"
 done
-MANAGERS=${MANAGERS:-official}
+MANAGERS=${MANAGERS:-own}
 USB_LOCKSCREEN=${USB_LOCKSCREEN:-false}
 JOBS=$(( $(nproc) > 2 ? $(nproc) - 2 : 1 ))
 BAZEL_FLAGS=${BAZEL_FLAGS-"--config=local --make_jobs=$JOBS"}
