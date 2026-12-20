@@ -15,6 +15,8 @@
 #   BAZEL_FLAGS   extra bazel build flags                                [--config=local --make_jobs=<n>]
 #   KSUN SUSFS NOMOUNT BBG UNICODEFIX DROIDSPACE MACVLAN NTSYNC BBRV3 IPV6_NAT TTL OPTIMIZATION
 #                 feature switches, "true"/"false"                       [all true]
+#   MANAGERS      KernelSU-Next manager apps the kernel obeys: official | own+official | own
+#                 (actions/a556b/ksun-managers/trust.sh)                   [official]
 #   USB_LOCKSCREEN "true": CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION, plus the five vendor_boot USB
 #                 modules checked against stock in $OUT/<name>-USB-lockscreen-modules-for-<firmware>
 #                 (actions/a556b/usb-modules/collect.sh)                    [false]
@@ -31,6 +33,7 @@ OUT=${OUT:-$WS/dist}
 for v in KSUN SUSFS NOMOUNT BBG UNICODEFIX DROIDSPACE MACVLAN NTSYNC BBRV3 IPV6_NAT TTL OPTIMIZATION; do
   eval ": \${$v:=true}"
 done
+MANAGERS=${MANAGERS:-official}
 USB_LOCKSCREEN=${USB_LOCKSCREEN:-false}
 JOBS=$(( $(nproc) > 2 ? $(nproc) - 2 : 1 ))
 BAZEL_FLAGS=${BAZEL_FLAGS-"--config=local --make_jobs=$JOBS"}
@@ -125,7 +128,10 @@ if [ "$KSUN" = true ]; then
       -e 's/^static void security_compute_av_user_with_policy(/void security_compute_av_user_with_policy(/' \
       kernel/feature/selinux_hide.c
   fi
-  echo "KernelSU-Next $KSU_GIT_TAG ($KSU_VERSION) $(git rev-parse --short HEAD)"
+  step "Trusted KernelSU-Next managers (actions/a556b/ksun-managers): $MANAGERS"
+  bash "$BUILDER/.github/actions/a556b/ksun-managers/trust.sh" "$COMMON/KernelSU-Next" "$MANAGERS"
+  reload_env
+  echo "KernelSU-Next $KSU_GIT_TAG ($KSU_VERSION, UAPI $KSU_UAPI) $(git rev-parse --short HEAD)"
 fi
 
 if [ "$KSUN" = true ] && [ "$SUSFS" = true ]; then
@@ -309,6 +315,11 @@ grep -E '^(# )?CONFIG_(UH|RKP|KDP|SECURITY_DEFEX|PROCA|FIVE|LTO_(NONE|CLANG_THIN
 for bad in CONFIG_UH CONFIG_RKP CONFIG_KDP CONFIG_SECURITY_DEFEX CONFIG_PROCA CONFIG_FIVE; do
   grep -q "^$bad=y" "$WS/ikconfig.txt" && { echo "$bad still enabled"; exit 1; }
 done
+if [ -n "${KSU_MANAGER_LIST:-}" ]; then
+  found=$(grep -aoE '0x[0-9a-f]+:[0-9a-f]{64}(,0x[0-9a-f]+:[0-9a-f]{64})*' "$ANYKERNEL3/Image" | sort -u || true)
+  echo "trusted KernelSU-Next managers: ${found:-none}"
+  [ "$found" = "$KSU_MANAGER_LIST" ] || { echo "the Image trusts other managers than chosen: expected $KSU_MANAGER_LIST"; exit 1; }
+fi
 
 NAME="SM-A556B-${SOURCE_TAG}"
 [ "$KSUN" = true ] && NAME="$NAME-KSUN${KSU_VERSION:-}"

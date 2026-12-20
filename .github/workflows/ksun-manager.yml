@@ -1,0 +1,287 @@
+name: Build KernelSU-Next manager
+
+# Our own KernelSU-Next manager app: built from the commit a kernel was built from, so both speak
+# the same UAPI version, and signed with our own key, so a kernel built by a556b.yml with
+# managers=own obeys this app only.
+#
+# build  follows KernelSU-Next's build-manager-ci.yml, ksud.yml, ksuinit.yml and ddk-lkm-*.yml, but
+#        only for arm64 and android14-6.1: ksuinit, the two kernel modules for LKM mode, ksud with
+#        those packed in, then the app under a package name of our own, unsigned. This job runs other
+#        people's code (KernelSU-Next, Rust crates, Gradle plugins, container images), so it has no
+#        secrets, a read-only token and no access to the Actions cache.
+# sign   is the only job that gets the key, from the protected environment ksun-manager-signing,
+#        which waits for an approval first. It runs nothing but GitHub's own pinned actions, Google's
+#        apksigner from the runner image and our apk_cert.py.
+#
+# The kernel takes an APK with exactly one v2 signature and a certificate of at most 1024 bytes, so
+# it is signed with v2 only, and the key has to be RSA-2048 with a short name.
+# How to make the key and store it: README.md, "Our own KernelSU-Next manager".
+
+permissions:
+  contents: read
+
+cache-mode: none
+
+on:
+  workflow_dispatch:
+    inputs:
+      ksun_ref:
+        description: Commit of pershoot/KernelSU-Next to build. Use the full sha from the summary of the kernel's run, so that app and kernel match (dev-susfs = the newest code, what a kernel started now would get)
+        required: true
+        type: string
+        default: dev-susfs
+      sign:
+        description: Sign the app with our key (the job waits for your approval). Off - only the unsigned APK, to see whether it still builds
+        type: boolean
+        default: true
+
+jobs:
+  build:
+    name: Manager from ${{ inputs.ksun_ref }}, unsigned
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # Android treats an app with another package name as another app, so never change this: updates
+      # would no longer install over the old one. Three lowercase words, like com.rifsxd.ksunext.
+      MANAGER_PACKAGE: tovira.kelmun.daseko
+      # The images KernelSU-Next's own CI used on 2026-12-18: its module toolchain (DDK), and the one
+      # cross builds ksud in (cross reads this variable itself).
+      DDK_IMAGE: ghcr.io/ylarod/ddk-min:android14-6.1-20261202@sha256:1dd6ac340b627a90a4031d6d0df6b129d8cc949b139fb56032c898f023d3d5d3
+      CROSS_TARGET_AARCH64_LINUX_ANDROID_IMAGE: ghcr.io/cross-rs/aarch64-linux-android:main@sha256:6fd4dca6412ed9344d103da57e5b255ad7f682a1dedb9de3f8a3566fa812bc3b
+    outputs:
+      name: ${{ steps.apk.outputs.name }}
+
+    steps:
+      - name: Checkout builder
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          path: builder
+          persist-credentials: false
+
+      - name: Checkout KernelSU-Next
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: pershoot/KernelSU-Next
+          ref: ${{ inputs.ksun_ref }}
+          path: KernelSU-Next
+          # the version number is counted from the history
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The same script as in a kernel build: KSU_VERSION and KSU_UAPI for the checks below, and the
+      # kernel modules packed into ksud trust our app (only they are built from this checkout).
+      - name: Version number and trusted manager
+        run: |
+          set -euo pipefail
+          # Kbuild, ksud and Gradle pick the branch to count from by the current branch's name, up to
+          # the first dash. On a detached checkout Kbuild would count dev-susfs' own commits as well.
+          git -C KernelSU-Next switch -q -C dev-a556b
+          echo "KSUN_SHA=$(git -C KernelSU-Next rev-parse HEAD)" | tee -a "$GITHUB_ENV"
+          managers=builder/.github/actions/a556b/ksun-managers
+          if grep -q '^0x' "$managers/own-certificate.txt"; then
+            bash "$managers/trust.sh" KernelSU-Next own
+          else
+            echo "::warning::own-certificate.txt has no certificate yet, so the kernel modules packed into this app only trust the official managers"
+            bash "$managers/trust.sh" KernelSU-Next official
+          fi
+
+      - name: Our package name
+        run: |
+          set -euo pipefail
+          [[ $MANAGER_PACKAGE =~ ^([a-z][a-z0-9]*)\.([a-z][a-z0-9]*)\.([a-z][a-z0-9]*)$ ]]
+          words=("${BASH_REMATCH[@]:1}")
+          cd KernelSU-Next/manager
+          # KernelSU-Next's own rename script, with our three words instead of random ones
+          for i in 1 2 3; do
+            sed -i "s|^word$i=\$(.*)\$|word$i=${words[i-1]}|" spoof
+            grep -qx "word$i=${words[i-1]}" spoof || { echo "::error::KernelSU-Next's manager/spoof changed, this step has to follow"; exit 1; }
+          done
+          bash ./spoof
+          # ksud starts the app by name, which the script leaves alone
+          find ../userspace -name '*.rs' -exec sed -i "s/com\.rifsxd\.ksunext/$MANAGER_PACKAGE/g" {} +
+          test -d "app/src/main/java/${MANAGER_PACKAGE//.//}"
+          if grep -rIE 'com[./_]rifsxd[./_]ksunext' . ../userspace; then
+            echo "::error::the old package name is still in the files above"
+            exit 1
+          fi
+
+      # kernelsu.ko and the SUSFS module that LKM mode loads: ksud packs whatever lies in its
+      # bin/aarch64. Other kernel versions are left out, the A55 has android14-6.1.
+      - name: Kernel modules for LKM mode
+        run: |
+          set -euo pipefail
+          cd KernelSU-Next
+          docker run --rm -v "$PWD:$PWD" -w "$PWD/kernel" -e OWNER="$(id -u):$(id -g)" \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0="$PWD" \
+            "$DDK_IMAGE" bash -euc '
+              trap "chown -R $OWNER .." EXIT
+              CONFIG_KSU=m CC=clang make
+              make -C "$KDIR" M="$PWD/susfs" ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 modules -j"$(nproc)"
+              for ko in kernelsu.ko susfs/susfs_guard_lkm.ko; do
+                llvm-strip -d -o "../userspace/ksud/bin/aarch64/android14-6.1_${ko##*/}" "$ko"
+              done
+            ' | tee "$RUNNER_TEMP/lkm.log"
+          docker system prune -af > /dev/null # the image takes several GB, the later steps need room
+          grep -qxF -- "-- KernelSU-Next version: $KSU_VERSION" "$RUNNER_TEMP/lkm.log"
+          grep -qxF -- "-- KernelSU-Next Manager signatures: $KSU_MANAGER_LIST" "$RUNNER_TEMP/lkm.log"
+
+      - name: Rust target and cross
+        run: |
+          set -euo pipefail
+          rustup target add aarch64-linux-android
+          # the commit KernelSU-Next's ksud.yml uses
+          cargo install cross --locked --git https://github.com/cross-rs/cross --rev 66845c11a4d519327c070a30786864ec28fd4617
+
+      - name: ksuinit
+        run: |
+          set -euo pipefail
+          cd KernelSU-Next
+          ndk=$(sed -nE 's/^ndk *= *"([0-9.]+)"$/\1/p' manager/gradle/libs.versions.toml)
+          # usually on the runner image already
+          [ -d "$ANDROID_HOME/ndk/$ndk" ] || "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk"
+          export CLANG_PATH="$ANDROID_HOME/ndk/$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CLANG_PATH"
+          builtins="$("$CLANG_PATH" --print-resource-dir)/lib/linux/libclang_rt.builtins-aarch64-android.a"
+          export RUSTFLAGS="-C target-feature=+crt-static -C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wno-unused-command-line-argument -C link-arg=$builtins"
+          cargo build --locked --release --target aarch64-linux-android --manifest-path userspace/ksuinit/Cargo.toml
+          cp userspace/ksuinit/target/aarch64-linux-android/release/ksuinit userspace/ksud/bin/aarch64/
+          ls -l userspace/ksud/bin/aarch64
+
+      - name: ksud
+        env:
+          # both as in KernelSU-Next's ksud.yml, which passes the unexpanded $ANDROID_NDK_ROOT too
+          CROSS_NO_WARNINGS: 0
+          BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android: >
+            --sysroot=$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/sysroot
+            -I$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/aarch64-linux-android
+            -I$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include
+        run: |
+          set -euo pipefail
+          cd KernelSU-Next
+          clang --target=aarch64-linux-gnu -c -nostdlib -o userspace/ksud/.lkm_image_bootstrap.o userspace/ksud/src/lkm_image_bootstrap.S
+          cross build --locked --release --target aarch64-linux-android --manifest-path userspace/ksud/Cargo.toml
+
+      - name: Manager app, unsigned
+        run: |
+          set -euo pipefail
+          cd KernelSU-Next/manager
+          install -D -m 644 ../userspace/ksud/target/aarch64-linux-android/release/ksud app/src/main/jniLibs/arm64-v8a/libksud.so
+          # without a key this Gradle plugin signs with a throwaway debug key: take it out
+          sed -i -e '/lsplugin\.apksign/d' -e '/^apksign {$/,/^}$/d' app/build.gradle.kts
+          if grep -n apksign app/build.gradle.kts; then echo "::error::the signing plugin is still there"; exit 1; fi
+          JAVA_HOME=$JAVA_HOME_21_X64 ./gradlew assembleRelease
+
+      - name: Check the app
+        id: apk
+        run: |
+          set -euo pipefail
+          tools=$(printf '%s\n' "$ANDROID_HOME"/build-tools/[0-9]* | sort -V | tail -n1)
+          apks=(KernelSU-Next/manager/app/build/outputs/apk/release/*.apk)
+          [ ${#apks[@]} = 1 ] && [ -f "${apks[0]}" ] || { echo "::error::expected one APK, found: ${apks[*]}"; exit 1; }
+          name=KernelSU-Next-manager-$KSU_VERSION-uapi$KSU_UAPI-${KSUN_SHA:0:8}
+          apk=unsigned/$name.apk
+          mkdir unsigned && cp "${apks[0]}" "$apk"
+
+          "$tools/aapt2" dump badging "$apk" > badging.txt
+          head -n1 badging.txt
+          grep -q "^package: name='$MANAGER_PACKAGE' versionCode='$KSU_VERSION' " badging.txt || { echo "::error::not $MANAGER_PACKAGE version $KSU_VERSION"; exit 1; }
+          # ksud: its version line holds the UAPI number it was built with, and both modules are inside
+          unzip -p "$apk" lib/arm64-v8a/libksud.so > ksud
+          strings -n 8 ksud | grep -oE "[0-9A-Za-z.-]+ \(uapi: $KSU_UAPI\)" || { echo "::error::ksud does not report UAPI $KSU_UAPI"; exit 1; }
+          for ko in android14-6.1_kernelsu.ko android14-6.1_susfs_guard_lkm.ko; do
+            grep -qaF "$ko" ksud || { echo "::error::$ko is not packed into ksud"; exit 1; }
+          done
+          verdict=$("$tools/apksigner" verify "$apk" 2>&1 || true)
+          [[ $verdict == *"DOES NOT VERIFY"* ]] || { echo "::error::expected an unsigned APK, apksigner says: ${verdict:-it is signed}"; exit 1; }
+
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          {
+            echo "## KernelSU-Next manager $KSU_VERSION, UAPI $KSU_UAPI (unsigned)"
+            echo "- KernelSU-Next: pershoot/KernelSU-Next @ \`$KSUN_SHA\` ($KSU_GIT_TAG)"
+            echo "- package: \`$MANAGER_PACKAGE\`, sha256 \`$(sha256sum "$apk" | cut -d' ' -f1)\`"
+            echo "- the kernel modules inside, for LKM mode, trust: \`$KSU_MANAGER_LIST\`"
+            echo "- before you approve the signing: commit, version and UAPI should be those in the kernel run's summary"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the unsigned app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.apk.outputs.name }}-unsigned
+          path: unsigned
+          if-no-files-found: error
+
+  sign:
+    name: Sign with our key
+    needs: build
+    if: inputs.sign
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ksun-manager-signing
+    env:
+      # from the job that ran other people's code: checked below, never pasted into a script
+      NAME: ${{ needs.build.outputs.name }}
+
+    steps:
+      - name: Checkout builder
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Download the unsigned app
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.build.outputs.name }}-unsigned
+          path: unsigned
+
+      - name: Sign (v2 only)
+        env:
+          KEYSTORE: ${{ secrets.KSUN_MANAGER_KEYSTORE }}
+          KEYSTORE_PASSWORD: ${{ secrets.KSUN_MANAGER_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          [[ $NAME =~ ^KernelSU-Next-manager-[0-9]+-uapi[0-9]+-[0-9a-f]{8}$ ]] || { echo "::error::unexpected artifact name"; exit 1; }
+          if [ -z "$KEYSTORE" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::the environment ksun-manager-signing lacks KSUN_MANAGER_KEYSTORE or KSUN_MANAGER_KEYSTORE_PASSWORD, see README.md, 'Our own KernelSU-Next manager'"
+            exit 1
+          fi
+          tools=$(printf '%s\n' "$ANDROID_HOME"/build-tools/[0-9]* | sort -V | tail -n1)
+          mkdir signed
+          keystore=$RUNNER_TEMP/manager.p12
+          trap 'rm -f "$keystore"' EXIT
+          (umask 077; base64 -d <<< "$KEYSTORE" > "$keystore")
+          "$tools/apksigner" sign --ks "$keystore" --ks-pass env:KEYSTORE_PASSWORD \
+            --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled false --v4-signing-enabled false \
+            --in "unsigned/$NAME.apk" --out "signed/$NAME.apk"
+
+      - name: Check it the way Android and the kernel do
+        run: |
+          set -euo pipefail
+          tools=$(printf '%s\n' "$ANDROID_HOME"/build-tools/[0-9]* | sort -V | tail -n1)
+          managers=.github/actions/a556b/ksun-managers
+          apk=signed/$NAME.apk
+          "$tools/apksigner" verify --verbose --print-certs "$apk"
+          "$tools/zipalign" -c 4 "$apk"
+          certificate=$(python3 -I "$managers/apk_cert.py" "$apk")
+          echo "the kernel sees: $certificate"
+          own=$(sed -E '/^[[:space:]]*(#|$)/d' "$managers/own-certificate.txt")
+          if [ -z "$own" ]; then
+            echo "::warning::kernels do not trust this app yet: add the line $certificate to $managers/own-certificate.txt"
+          elif [ "$certificate" != "$own" ]; then
+            echo "::error::signed with another key than the one our kernels trust: $certificate instead of $own"
+            exit 1
+          fi
+          {
+            echo "## Signed: $NAME.apk"
+            echo "- \`$("$tools/aapt2" dump badging "$apk" | sed -n "1s/^package: //p")\`"
+            echo "- certificate: \`$certificate\`, $([ -n "$own" ] && echo "the one in own-certificate.txt" || echo "not in own-certificate.txt yet")"
+            echo "- sha256: \`$(sha256sum "$apk" | cut -d' ' -f1)\`"
+            echo "- for kernels built with managers=own or own+official. Uninstall any other KernelSU-Next manager: the kernel stays with the first one it found"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # the APK itself, not a zip around it (gh run download would unpack even this)
+      - name: Upload the signed app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: signed/${{ needs.build.outputs.name }}.apk
+          archive: false
+          if-no-files-found: error

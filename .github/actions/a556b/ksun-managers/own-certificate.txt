@@ -1,0 +1,5 @@
+# Certificate of our own KernelSU-Next manager (.github/workflows/ksun-manager.yml), the way the
+# kernel compares it: 0x<size of the DER certificate, in hex>:<its sha256>. One line.
+#
+# This is public, it can be read from every APK signed with the key. The key itself belongs only to
+# its owner and, as a secret, to the protected GitHub environment ksun-manager-signing.

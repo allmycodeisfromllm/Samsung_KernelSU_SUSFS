@@ -28,6 +28,10 @@ name: Build A556B kernel
 # (.github/actions/a556b/usb-modules); dlkm_swap.py there puts them into vendor_boot's dlkm ramdisk.
 # A release carries them as a second zip.
 #
+# managers picks the KernelSU-Next manager apps the kernel obeys: the official ones, our own app
+# built and signed by ksun-manager.yml, or both (README, "Our own KernelSU-Next manager"). Only the
+# public certificate is used here; the key is out of reach for this workflow.
+#
 # On GitHub-hosted runners the Kleaf toolchain (1.7 GB compressed) comes from the
 # repository's Actions cache instead of a 7-minute googlesource download. The build job
 # pipes third-party scripts into bash (KernelSU-Next, SUSFS, NoMount, BBG), so it may only
@@ -85,6 +89,12 @@ on:
         description: SUSFS (pershoot's dev-susfs KSU-Next + susfs4ksu gki-android14-6.1)
         type: boolean
         default: true
+      managers:
+        description: Manager apps the kernel obeys (official = KernelSU-Next's and pershoot's, own = only the one ksun-manager.yml signs with our key) - own needs susfs
+        required: true
+        type: choice
+        options: [official, own+official, own]
+        default: official
       nomount:
         description: NoMount
         type: boolean
@@ -273,6 +283,12 @@ jobs:
         with:
           susfs: ${{ inputs.susfs }}
 
+      - name: Trusted KernelSU-Next managers
+        if: inputs.ksun
+        uses: ./.github/actions/a556b/ksun-managers
+        with:
+          managers: ${{ inputs.managers }}
+
       - name: Add SUSFS
         if: inputs.ksun && inputs.susfs
         uses: ./.github/actions/susfs-patches
@@ -432,7 +448,12 @@ jobs:
             echo "- runner: ${{ inputs.runner == 'github-large' && format('kernel-{0}', inputs.large_size) || inputs.runner }}, LTO: ${{ inputs.lto }}"
             echo "- Kleaf toolchain: ${{ steps.toolchain.outputs.source || 'not installed' }}"
             if [ -d "$CONFIG/kernel/KernelSU-Next" ]; then
-              echo "- KernelSU-Next: $(git -C "$CONFIG/kernel/KernelSU-Next" rev-parse HEAD) (${KSU_GIT_TAG:-} / ${KSU_VERSION:-})"
+              KSUN_SHA=$(git -C "$CONFIG/kernel/KernelSU-Next" rev-parse HEAD)
+              echo "- KernelSU-Next: $KSUN_SHA (${KSU_GIT_TAG:-} / ${KSU_VERSION:-}), UAPI ${KSU_UAPI:-?}"
+              echo "- trusted managers (${{ inputs.managers }}): \`${KSU_MANAGER_LIST:-see Kbuild}\`"
+              if [ "${{ inputs.susfs }}" = true ]; then
+                echo "- our manager app for this kernel: \`gh workflow run ksun-manager.yml -R $GITHUB_REPOSITORY -f ksun_ref=$KSUN_SHA\`"
+              fi
             fi
             [ -d susfs4ksu ] && echo "- susfs4ksu: $(git -C susfs4ksu rev-parse HEAD)"
             [ -d "$CONFIG/kernel/NoMount" ] && echo "- NoMount: $(git -C "$CONFIG/kernel/NoMount" rev-parse HEAD)"
@@ -520,6 +541,8 @@ jobs:
             echo
             echo "Features:"
             [ "${{ inputs.ksun }}" = true ] && echo "- KernelSU-Next (pershoot dev-susfs) - https://github.com/KernelSU-Next/KernelSU-Next"
+            [ "${{ inputs.ksun }}" = true ] && [ "${{ inputs.managers }}" = own ] && echo "- This kernel only obeys the KernelSU-Next manager signed by this repository (ksun-manager.yml), not the official app"
+            [ "${{ inputs.ksun }}" = true ] && [ "${{ inputs.managers }}" = own+official ] && echo "- This kernel also obeys the KernelSU-Next manager signed by this repository (ksun-manager.yml)"
             [ "${{ inputs.ksun }}" = true ] && [ "${{ inputs.susfs }}" = true ] && echo "- SUSFS v2.3 with inline hooks - https://gitlab.com/simonpunk/susfs4ksu"
             [ "${{ inputs.ksun }}" = true ] && [ "${{ inputs.nomount }}" = true ] && echo "- NoMount - https://github.com/maxsteeel/nomount"
             [ "${{ inputs.bbg }}" = true ] && echo "- Baseband Guard - https://github.com/vc-teahouse/Baseband-guard"

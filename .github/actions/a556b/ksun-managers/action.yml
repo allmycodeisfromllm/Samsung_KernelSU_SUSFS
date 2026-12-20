@@ -1,0 +1,18 @@
+name: trusted KernelSU-Next managers
+description: >
+  choose which manager apps the kernel trusts (KSU_NEXT_MANAGER_LIST) and give it the version number
+  a manager built from the same KernelSU-Next commit has
+
+inputs:
+  managers:
+    description: own (only the app ksun-manager.yml signs with our key), own+official or official
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: trusted managers and version number
+      shell: bash
+      env:
+        MANAGERS: ${{ inputs.managers }}
+      run: bash "$GITHUB_ACTION_PATH/trust.sh" "$COMMON/KernelSU-Next" "$MANAGERS"

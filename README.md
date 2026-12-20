@@ -14,6 +14,8 @@ everything of ours lives in separate files so `git merge upstream/main` stays co
 | `.github/actions/a556b/{build,ak3zip-prep,...}` | Bazel build of `//projects/s5e8845:s5e8845_user`, packaging with our AnyKernel3 ([allmycodeisfromllm/AK3-osm0sis](https://github.com/allmycodeisfromllm/AK3-osm0sis/tree/a556b), branch `a556b`, through its `pack.sh`), naming |
 | `patches/a556b/` | the small source edits WildKernels carry on their `SM-A556B-Oneui7` branch (include reorders the SUSFS patch needs) |
 | `.github/actions/a556b/usb-modules` | with `usb_lockscreen`: `collect.sh` (also run by `scripts/build-locally.sh`) collects the five vendor_boot USB modules built with `CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION` and checks them with `ko_abi.py` against the stock modules (`stock-A556BXXSABYI1.json`: imports and exports with CRCs and namespaces, struct module size, depends/alias); `dlkm_swap.py` puts them into that firmware's vendor_boot image |
+| `.github/workflows/ksun-manager.yml` | our own KernelSU-Next manager app, built from the same KernelSU-Next commit as a kernel and signed with our key (see below) |
+| `.github/actions/a556b/ksun-managers` | `trust.sh` writes the manager certificates the kernel obeys into KernelSU-Next's Kbuild (`managers` in `a556b.yml`), ours from `own-certificate.txt`; `apk_cert.py` prints the certificate the kernel sees in an APK |
 | `scripts/build-locally.sh` | the same sequence without Actions, for a shell in the container |
 | `.github/workflows/lkm-test.yml` + `lkm-test/` | the KSU-less LKM-test kernel for the KernelSU-Next LKM experiment (8 MB kernel log via `log_buf_len=8M`, so a failed module load can be read back), plus (best-effort) `lkmtest.ko`, KernelSU-Next's `kernelsu.ko` built from source against that kernel (`ksun_ref`), and upstream's `check_symbol` run for it and the official prebuilt module (`ksun_ci_run`) against the kernel's `vmlinux` |
 | `.github/workflows/sync-upstream.yml` | daily: fast-forward `main` from WildKernels and merge it into `a556b` (needs the `FORK_SYNC_TOKEN` secret) |
@@ -53,6 +55,53 @@ image's own and refuses if they are not drop-in replacements; nothing else in th
 `--scan <folder>` adds modules that may import from them, such as vendor_dlkm's. A module that fails
 to load in vendor_boot's first stage stops the boot, so keep a copy of the vendor_boot image you
 change.
+
+### Our own KernelSU-Next manager
+
+A KernelSU-Next manager refuses a kernel whose UAPI version is older than its own ("kernel update
+required"), and a kernel only obeys a manager app whose certificate was built into it.
+`ksun-manager.yml` builds the app from the commit a kernel was built from and signs it with our own
+key. `managers` in `a556b.yml` sets whom the kernel obeys: the official apps (`official`), ours as
+well (`own+official`) or ours only (`own`).
+
+For an update:
+
+1. Run `a556b.yml`. Its summary shows KernelSU-Next's commit, version and UAPI, and the command for
+   the next step.
+2. Run `ksun-manager.yml` with that commit. When the `build` job is done, compare version and UAPI
+   with the kernel's and approve the `sign` job. The signed APK is on the run page.
+3. Install the kernel first, then the app, open it once and restart. If the UAPI version changed,
+   modules stay off until then: the app brings the matching `ksud`. Uninstall any other
+   KernelSU-Next manager, because the kernel stays with the first one it found. The app's update
+   check offers the official app, so switch it off (*Settings*, *Check for updates*).
+
+The key is made once, on your own computer. The kernel takes a certificate of at most 1024 bytes, so
+it has to be RSA-2048 (about 700 bytes), not RSA-4096, with a short name:
+
+    keytool -genkeypair -storetype PKCS12 -keystore ~/ksun-manager.p12 -alias manager -keyalg RSA -keysize 2048 -sigalg SHA256withRSA -validity 10000 -dname "CN=app"
+
+Its certificate is public. Export it and put the line that the second command prints into
+`.github/actions/a556b/ksun-managers/own-certificate.txt`:
+
+    keytool -exportcert -keystore ~/ksun-manager.p12 -alias manager -file ~/ksun-manager.der
+    printf '0x%x:%s\n' $(stat -c %s ~/ksun-manager.der) $(sha256sum ~/ksun-manager.der | cut -d' ' -f1)
+
+The key goes into the GitHub environment `ksun-manager-signing`. Create that first, with yourself as
+the required reviewer and `a556b` as the only branch: GitHub would create a missing environment by
+itself, without any protection.
+
+    gh api -X PUT repos/allmycodeisfromllm/Samsung_KernelSU_SUSFS/environments/ksun-manager-signing -F "reviewers[][type]=User" -F "reviewers[][id]=$(gh api user --jq .id)" -F "deployment_branch_policy[protected_branches]=false" -F "deployment_branch_policy[custom_branch_policies]=true"
+    gh api repos/allmycodeisfromllm/Samsung_KernelSU_SUSFS/environments/ksun-manager-signing/deployment-branch-policies -f name=a556b
+    base64 -w0 ~/ksun-manager.p12 | gh secret set KSUN_MANAGER_KEYSTORE --env ksun-manager-signing -R allmycodeisfromllm/Samsung_KernelSU_SUSFS
+    gh secret set KSUN_MANAGER_KEYSTORE_PASSWORD --env ksun-manager-signing -R allmycodeisfromllm/Samsung_KernelSU_SUSFS
+
+The last command asks for the password without showing it. Keep `ksun-manager.p12` and its password
+in a safe place outside this repository: GitHub never shows a secret again, and without the key the
+app can only be replaced by one signed with a new key, on a kernel built for that new key.
+
+Approve a request for this environment only if you started *Build KernelSU-Next manager* yourself.
+The daily merge from WildKernels can bring in workflow files nobody here has read, and the approval
+is what keeps them away from the key.
 
 ---
 

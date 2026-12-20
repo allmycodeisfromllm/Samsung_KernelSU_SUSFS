@@ -51,6 +51,16 @@ runs:
             exit 1
           fi
         done
+        # The manager apps the kernel obeys sit in the Image as one plain string. It must be the list
+        # the ksun-managers step chose (lkm-test.yml builds without that step and without KernelSU).
+        if [ -n "${KSU_MANAGER_LIST:-}" ]; then
+          found=$(grep -aoE '0x[0-9a-f]+:[0-9a-f]{64}(,0x[0-9a-f]+:[0-9a-f]{64})*' "$KERNEL_IMAGE" | sort -u || true)
+          echo "trusted KernelSU-Next managers: ${found:-none}"
+          if [ "$found" != "$KSU_MANAGER_LIST" ]; then
+            echo "::error::the built Image trusts other managers than chosen: expected $KSU_MANAGER_LIST"
+            exit 1
+          fi
+        fi
 
     - name: pack the flashable zip
       id: pack
