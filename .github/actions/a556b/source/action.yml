@@ -56,13 +56,15 @@ runs:
         echo "SOURCE_TAG=$TAG" >> "$GITHUB_ENV"
         echo "Source: ${{ inputs.repo }}@$REF -> $SHA ($TAG)"
 
-    - name: Apply the include-order fixes the SUSFS patch relies on
+    - name: Apply our source patches
       shell: bash
       run: |
         set -euo pipefail
         # WildKernels' only source changes on their SM-A556B-Oneui7-bitA branch: three include
         # reorders in fs/exec.c, fs/namespace.c and fs/proc/base.c that make the context lines
         # of susfs4ksu's 50_add_susfs_in_gki-android14-6.1.patch match this Samsung tree.
+        # 0004 is ours and only on the a556b-apatch branch: it keeps init memory reserved, because a
+        # kernel patched with APatch panics about 50 seconds after its start without it.
         for p in "$GITHUB_WORKSPACE"/patches/a556b/*.patch; do
           echo "Applying $(basename "$p")"
           patch -p1 -d "$CONFIG/kernel" --no-backup-if-mismatch < "$p"

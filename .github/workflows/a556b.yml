@@ -388,8 +388,11 @@ jobs:
           if grep -q '^CONFIG_KSU=y' ikconfig.txt; then
             echo "::error::CONFIG_KSU is enabled: an APatch base kernel must not carry KernelSU"; fail=1
           fi
+          if ! grep -qa 'Keeping unused kernel memory' AnyKernel3/Image; then
+            echo "::error::patches/a556b/0004 is not in the built Image: patched with APatch it would panic in Android"; fail=1
+          fi
           if [ "$fail" = 0 ]; then
-            echo "APatch requirements met: KALLSYMS and KALLSYMS_ALL on, no KernelSU, Samsung security off"
+            echo "APatch requirements met: KALLSYMS and KALLSYMS_ALL on, no KernelSU, Samsung security off, init memory kept"
           fi
           exit "$fail"
 
