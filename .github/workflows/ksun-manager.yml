@@ -12,6 +12,9 @@ name: Build KernelSU-Next manager
 # sign   is the only job that gets the key, from the protected environment ksun-manager-signing,
 #        which waits for an approval first. It runs nothing but GitHub's own pinned actions, Google's
 #        apksigner from the runner image and our apk_cert.py.
+# publish makes the signed app this repository's release "ksun-manager", which the app's update
+#        check reads instead of KernelSU-Next's releases. It gets no key, only the right to write
+#        releases, and publishes nothing our kernels would not obey.
 #
 # The kernel takes an APK with exactly one v2 signature and a certificate of at most 1024 bytes, so
 # it is signed with v2 only, and the key has to be RSA-2048 with a short name.
@@ -34,6 +37,15 @@ on:
         description: Sign the app with our key (the job waits for your approval). Off - only the unsigned APK, to see whether it still builds
         type: boolean
         default: true
+      publish:
+        description: Put the signed app into the release ksun-manager, which the app's update check reads (it replaces the app there). Off - the app stays on the run page only
+        type: boolean
+        default: true
+
+env:
+  # The release the app's update check reads: the build job writes its address into the app, the
+  # publish job keeps the newest signed app in it. Kernel releases from a556b.yml stay apart.
+  MANAGER_RELEASE: ksun-manager
 
 jobs:
   build:
@@ -102,6 +114,28 @@ jobs:
           test -d "app/src/main/java/${MANAGER_PACKAGE//.//}"
           if grep -rIE 'com[./_]rifsxd[./_]ksunext' . ../userspace; then
             echo "::error::the old package name is still in the files above"
+            exit 1
+          fi
+
+      # The update check (Settings, Check for updates) asks GitHub for KernelSU-Next's newest release
+      # and would offer the official app, which our kernels ignore. Ours asks for our own release.
+      - name: Update check reads our release
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          official=https://api.github.com/repos/KernelSU-Next/KernelSU-Next/releases/latest
+          ours=https://api.github.com/repos/$REPO/releases/tags/$MANAGER_RELEASE
+          cd KernelSU-Next/manager
+          mapfile -t files < <(grep -rlF -- "\"$official\"" app/src)
+          if [ ${#files[@]} != 1 ] || [ "$(grep -cF -- "\"$official\"" "${files[0]}")" != 1 ]; then
+            echo "::error::KernelSU-Next's update check changed, this step has to follow"
+            exit 1
+          fi
+          OLD="\"$official\"" NEW="\"$ours\"" perl -pi -e 's/\Q$ENV{OLD}\E/$ENV{NEW}/' "${files[0]}"
+          grep -nF -- "\"$ours\"" "${files[0]}"
+          if grep -rnF -- api.github.com/repos/KernelSU-Next/ app/src; then
+            echo "::error::the app still asks KernelSU-Next's repository, see above"
             exit 1
           fi
 
@@ -290,3 +324,76 @@ jobs:
           path: signed/${{ needs.build.outputs.name }}.apk
           archive: false
           if-no-files-found: error
+
+  publish:
+    name: Publish for the app's update check
+    needs: [build, sign]
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read # this run's artifacts
+      contents: write # the release
+    env:
+      NAME: ${{ needs.build.outputs.name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+
+    steps:
+      - name: Checkout builder
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Download the signed app
+        run: |
+          set -euo pipefail
+          [[ $NAME =~ ^KernelSU-Next-manager-[0-9]+-uapi[0-9]+-[0-9a-f]{8}$ ]] || { echo "::error::unexpected artifact name"; exit 1; }
+          read -r id digest < <(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/artifacts" \
+            --jq '.artifacts[] | select(.name == $ENV.NAME + ".apk") | "\(.id) \(.digest)"') \
+            || { echo "::error::this run has no signed app"; exit 1; }
+          # the API serves an artifact uploaded with archive: false as the file itself
+          gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > app.apk
+          [ "sha256:$(sha256sum < app.apk | cut -d' ' -f1)" = "$digest" ] || { echo "::error::the download is not the signed app"; exit 1; }
+
+      - name: Check it the way Android and the kernel do
+        run: |
+          set -euo pipefail
+          tools=$(printf '%s\n' "$ANDROID_HOME"/build-tools/[0-9]* | sort -V | tail -n1)
+          managers=.github/actions/a556b/ksun-managers
+          "$tools/apksigner" verify app.apk
+          certificate=$(python3 -I "$managers/apk_cert.py" app.apk)
+          own=$(sed -E '/^[[:space:]]*(#|$)/d' "$managers/own-certificate.txt")
+          if [ -z "$own" ] || [ "$certificate" != "$own" ]; then
+            echo "::error::only an app our kernels obey goes out: this one has $certificate, own-certificate.txt ${own:-nothing}"
+            exit 1
+          fi
+
+      - name: Publish
+        run: |
+          set -euo pipefail
+          [[ $NAME =~ ^KernelSU-Next-manager-([0-9]+)-uapi([0-9]+)-([0-9a-f]{8})$ ]]
+          code=${BASH_REMATCH[1]} uapi=${BASH_REMATCH[2]} commit=${BASH_REMATCH[3]}
+          tools=$(printf '%s\n' "$ANDROID_HOME"/build-tools/[0-9]* | sort -V | tail -n1)
+          version=$("$tools/aapt2" dump badging app.apk | sed -n "1s/^package: name='[^']*' versionCode='$code' versionName='\([^']*\)'.*/\1/p")
+          [[ $version =~ ^v[0-9][0-9A-Za-z.-]*$ ]] || { echo "::error::not version $code, or an unexpected version name: '$version'"; exit 1; }
+          # The update check takes the first .apk whose name matches v(.+?)_(\d+)- and reads the
+          # version code from it. With "spoofed" in the name it would count as another build type.
+          asset=KernelSU-Next_${version}_$code-uapi$uapi-$commit.apk
+          [ "$(grep -oP 'v.+?_\K\d+(?=-)' <<< "$asset" | head -n1)" = "$code" ] && [[ $asset != *spoofed* ]] \
+            || { echo "::error::the app would not read $code from $asset"; exit 1; }
+          cp app.apk "$asset"
+          {
+            echo "**KernelSU-Next $version ($code), UAPI $uapi**, from pershoot/KernelSU-Next \`$commit\`, signed with our key."
+            echo
+            echo "Only for a kernel with UAPI $uapi, from a556b.yml built with the same commit. Kernel first, then this app: open it once, then restart."
+            echo
+            echo "sha256 \`$(sha256sum < app.apk | cut -d' ' -f1)\`, [run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
+          } > notes.md
+          # never the repository's "latest": that stays with the kernel releases
+          if gh release view "$MANAGER_RELEASE" > /dev/null 2>&1; then
+            gh release delete "$MANAGER_RELEASE" --cleanup-tag --yes
+          fi
+          gh release create "$MANAGER_RELEASE" "$asset" --target "$GITHUB_SHA" --latest=false \
+            --title "KernelSU-Next manager $code, UAPI $uapi" --notes-file notes.md
+          echo "## Published as $(gh release view "$MANAGER_RELEASE" --json url --jq .url), where the app's update check finds it" >> "$GITHUB_STEP_SUMMARY"

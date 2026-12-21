@@ -14,7 +14,7 @@ everything of ours lives in separate files so `git merge upstream/main` stays co
 | `.github/actions/a556b/{build,ak3zip-prep,...}` | Bazel build of `//projects/s5e8845:s5e8845_user`, packaging with our AnyKernel3 ([allmycodeisfromllm/AK3-osm0sis](https://github.com/allmycodeisfromllm/AK3-osm0sis/tree/a556b), branch `a556b`, through its `pack.sh`), naming |
 | `patches/a556b/` | the small source edits WildKernels carry on their `SM-A556B-Oneui7` branch (include reorders the SUSFS patch needs) |
 | `.github/actions/a556b/usb-modules` | with `usb_lockscreen`: `collect.sh` (also run by `scripts/build-locally.sh`) collects the five vendor_boot USB modules built with `CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION` and checks them with `ko_abi.py` against the stock modules (`stock-A556BXXSABYI1.json`: imports and exports with CRCs and namespaces, struct module size, depends/alias); `dlkm_swap.py` puts them into that firmware's vendor_boot image |
-| `.github/workflows/ksun-manager.yml` | our own KernelSU-Next manager app, built from the same KernelSU-Next commit as a kernel and signed with our key (see below) |
+| `.github/workflows/ksun-manager.yml` | our own KernelSU-Next manager app, built from the same KernelSU-Next commit as a kernel and signed with our key; the release `ksun-manager` holds the newest one for the app's update check (see below) |
 | `.github/actions/a556b/ksun-managers` | `trust.sh` writes the manager certificates the kernel obeys into KernelSU-Next's Kbuild (`managers` in `a556b.yml`), ours from `own-certificate.txt`; `apk_cert.py` prints the certificate the kernel sees in an APK |
 | `scripts/build-locally.sh` | the same sequence without Actions, for a shell in the container |
 | `.github/workflows/lkm-test.yml` + `lkm-test/` | the KSU-less LKM-test kernel for the KernelSU-Next LKM experiment (8 MB kernel log via `log_buf_len=8M`, so a failed module load can be read back), plus (best-effort) `lkmtest.ko`, KernelSU-Next's `kernelsu.ko` built from source against that kernel (`ksun_ref`), and upstream's `check_symbol` run for it and the official prebuilt module (`ksun_ci_run`) against the kernel's `vmlinux` |
@@ -69,11 +69,17 @@ For an update:
 1. Run `a556b.yml`. Its summary shows KernelSU-Next's commit, version and UAPI, and the command for
    the next step.
 2. Run `ksun-manager.yml` with that commit. When the `build` job is done, compare version and UAPI
-   with the kernel's and approve the `sign` job. The signed APK is on the run page.
+   with the kernel's and approve the `sign` job. The signed APK is on the run page and, unless you
+   turn `publish` off, replaces the one in the release `ksun-manager`.
 3. Install the kernel first, then the app, open it once and restart. If the UAPI version changed,
    modules stay off until then: the app brings the matching `ksud`. Uninstall any other
-   KernelSU-Next manager, because the kernel stays with the first one it found. The app's update
-   check offers the official app, so switch it off (*Settings*, *Check for updates*).
+   KernelSU-Next manager, because the kernel stays with the first one it found.
+
+The app's update check (*Settings*, *Check for updates*) reads the release `ksun-manager` of this
+repository instead of KernelSU-Next's releases, so it offers only our own app, and only one with a
+higher version number. If that one has a new UAPI version, install the kernel first. The release is
+public like the repository; the APK holds nothing secret, since a kernel trusts our certificate, not
+the file. Kernel releases from `a556b.yml` are separate and stay the repository's latest release.
 
 The key is made once, on your own computer. The kernel takes a certificate of at most 1024 bytes, so
 it has to be RSA-2048 (about 700 bytes), not RSA-4096, with a short name:
