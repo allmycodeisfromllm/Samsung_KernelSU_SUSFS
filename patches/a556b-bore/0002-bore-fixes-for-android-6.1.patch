@@ -1,0 +1,376 @@
+Fixes for BORE 5.1.0 on Android 6.1 kernels, to be applied after 0001
+
+- The switch works: kernel.sched_bore accepted only 1, and nothing read it. With
+  0, every task gets its plain weight back the next time its runtime is
+  accounted. A kernel built with CONFIG_SCHED_BORE_DEFAULT_ON=n starts with BORE
+  switched off.
+- SCHED_IDLE tasks keep their fixed weight of 3. Their first penalty used to
+  give them the weight of a normal task.
+- Kernel threads are not penalized (newer BORE versions do the same).
+- The weight is compared with what it should be, not with the previous score. A
+  renice used to lose the penalty, and a penalty used to undo the boost that
+  rt_mutex_setprio() gives the holder of a lock in Android kernels. A holder
+  whose boost drops from a realtime waiter to a normal one now gets the weight
+  of that waiter as well.
+- A new task keeps the weight copied from its parent. It used to be reweighted
+  before it was attached to a runqueue: its own load became zero, and the
+  runqueue lost load that had never been added.
+- A new task takes its priority from the values that were copied to it. With the
+  current priority of its parent, a renice during the fork would make it look
+  like a boosted task.
+- The walk through the process tree at fork no longer counts children one by one
+  and stops after about 128 tasks. It runs under tasklist_lock, and with the
+  processes of a running A55 it could take more than 1000 steps when the cached
+  values had expired.
+- Without CONFIG_SCHED_BORE, sched_yield() is the stock code again.
+- /proc/<pid>/sched shows bore.score, and the boot message says on or off.
+
+diff --git a/init/Kconfig b/init/Kconfig
+--- a/init/Kconfig
++++ b/init/Kconfig
+@@ -1396,6 +1396,19 @@ config SCHED_BORE
+ 
+ 	  If unsure, say Y here.
+ 
++config SCHED_BORE_DEFAULT_ON
++	bool "Switch BORE on at boot"
++	depends on SCHED_BORE
++	default y
++	help
++	  If this is not set, BORE is built in but stays off until
++	  /proc/sys/kernel/sched_bore is set to 1: no task is penalized, and
++	  fork does not search the process tree. That is useful for the first
++	  boot on a new device, because a reboot ends any trouble caused by
++	  the penalties. The changed scheduler code itself runs in any case.
++
++	  If unsure, say Y here.
++
+ config SCHED_AUTOGROUP
+ 	bool "Automatic process group scheduling"
+ 	select CGROUPS
+diff --git a/kernel/sched/core.c b/kernel/sched/core.c
+--- a/kernel/sched/core.c
++++ b/kernel/sched/core.c
+@@ -4530,9 +4530,17 @@ int wake_up_state(struct task_struct *p,
+ EXPORT_SYMBOL(wake_up_state);
+ 
+ #ifdef CONFIG_SCHED_BORE
++extern u8   sched_bore;
+ extern u8   sched_burst_fork_atavistic;
+ extern uint sched_burst_cache_lifetime;
+ 
++/*
++ * When a cached value has expired, the next fork walks the process tree under
++ * tasklist_lock. Stop after about this many tasks: init and zygote have about a
++ * hundred children each, and fork and exit on the other CPUs have to wait.
++ */
++#define BURST_SCAN_LIMIT 128
++
+ static void __init sched_init_bore(void) {
+ 	init_task.se.burst_time = 0;
+ 	init_task.se.prev_burst_penalty = 0;
+@@ -4542,20 +4550,20 @@ static void __init sched_init_bore(void)
+ 	init_task.se.child_burst_last_cached = 0;
+ }
+ 
+-void inline sched_fork_bore(struct task_struct *p) {
++/*
++ * The new task starts with the score and the weight of its parent; its penalty is
++ * set in sched_post_fork_bore(). The weight must not be changed before the task
++ * has been attached to a runqueue: reweight_entity() would take load off the
++ * runqueue that was never added, and would set the load of the new task to zero.
++ * A weight that does not fit, because the parent was boosted for example, is
++ * corrected once the new task runs.
++ */
++static inline void sched_fork_bore(struct task_struct *p) {
+ 	p->se.burst_time = 0;
+ 	p->se.curr_burst_penalty = 0;
+-	p->se.burst_score = 0;
+ 	p->se.child_burst_last_cached = 0;
+ }
+ 
+-static u32 count_child_tasks(struct task_struct *p) {
+-	struct task_struct *child;
+-	u32 cnt = 0;
+-	list_for_each_entry(child, &p->children, sibling) {cnt++;}
+-	return cnt;
+-}
+-
+ static inline bool task_is_inheritable(struct task_struct *p) {
+ 	return (p->sched_class == &fair_sched_class);
+ }
+@@ -4579,8 +4587,10 @@ static inline void update_child_burst_di
+ 	struct task_struct *child;
+ 	u32 cnt = 0;
+ 	u32 sum = 0;
++	u32 left = BURST_SCAN_LIMIT;
+ 
+ 	list_for_each_entry(child, &p->children, sibling) {
++		if (!left--) break;
+ 		if (!task_is_inheritable(child)) continue;
+ 		cnt++;
+ 		sum += child->se.burst_penalty;
+@@ -4598,28 +4608,34 @@ static inline u8 __inherit_burst_direct(
+ }
+ 
+ static void update_child_burst_topological(
+-	struct task_struct *p, u64 now, u32 depth, u32 *acnt, u32 *asum) {
++	struct task_struct *p, u64 now, u32 depth, u32 *acnt, u32 *asum, u32 *left) {
+ 	struct task_struct *child, *dec;
+ 	u32 cnt = 0, dcnt = 0;
+ 	u32 sum = 0;
+ 
+ 	list_for_each_entry(child, &p->children, sibling) {
++		if (!*left) break;
++		(*left)--;
+ 		dec = child;
+-		while ((dcnt = count_child_tasks(dec)) == 1)
++		while (*left && list_is_singular(&dec->children)) {
++			(*left)--;
+ 			dec = list_first_entry(&dec->children, struct task_struct, sibling);
+-		
+-		if (!dcnt || !depth) {
++		}
++
++		if (list_empty(&dec->children) || !depth || !*left) {
+ 			if (!task_is_inheritable(dec)) continue;
+ 			cnt++;
+ 			sum += dec->se.burst_penalty;
+ 			continue;
+ 		}
+ 		if (!child_burst_cache_expired(dec, now)) {
+-			cnt += dec->se.child_burst_cnt;
+-			sum += (u32)dec->se.child_burst * dec->se.child_burst_cnt;
++			/* another CPU may be updating it: use the same number twice */
++			dcnt = READ_ONCE(dec->se.child_burst_cnt);
++			cnt += dcnt;
++			sum += (u32)dec->se.child_burst * dcnt;
+ 			continue;
+ 		}
+-		update_child_burst_topological(dec, now, depth - 1, &cnt, &sum);
++		update_child_burst_topological(dec, now, depth - 1, &cnt, &sum, left);
+ 	}
+ 
+ 	__update_child_burst_cache(p, cnt, sum, now);
+@@ -4627,27 +4643,32 @@ static void update_child_burst_topologic
+ 	*asum += sum;
+ }
+ 
+-static inline u8 __inherit_burst_topological(struct task_struct *p, u64 now) {
++static inline u8 __inherit_burst_topological(
++	struct task_struct *p, u64 now, u32 depth) {
+ 	struct task_struct *anc = p->real_parent;
+ 	u32 cnt = 0, sum = 0;
++	u32 left = BURST_SCAN_LIMIT;
+ 
+-	while (anc->real_parent != anc && count_child_tasks(anc) == 1)
++	while (left && anc->real_parent != anc && list_is_singular(&anc->children)) {
++		left--;
+ 		anc = anc->real_parent;
++	}
+ 
+ 	if (child_burst_cache_expired(anc, now))
+ 		update_child_burst_topological(
+-			anc, now, sched_burst_fork_atavistic - 1, &cnt, &sum);
++			anc, now, depth, &cnt, &sum, &left);
+ 
+ 	return anc->se.child_burst;
+ }
+ 
+ static inline void inherit_burst(struct task_struct *p) {
+ 	u8 burst_cache;
++	u8 atavistic = READ_ONCE(sched_burst_fork_atavistic);
+ 	u64 now = ktime_get_ns();
+ 
+ 	read_lock(&tasklist_lock);
+-	burst_cache = likely(sched_burst_fork_atavistic)?
+-		__inherit_burst_topological(p, now):
++	burst_cache = likely(atavistic)?
++		__inherit_burst_topological(p, now, atavistic - 1):
+ 		__inherit_burst_direct(p, now);
+ 	read_unlock(&tasklist_lock);
+ 
+@@ -4655,7 +4676,8 @@ static inline void inherit_burst(struct
+ }
+ 
+ static void sched_post_fork_bore(struct task_struct *p) {
+-	if (p->sched_class == &fair_sched_class)
++	if (READ_ONCE(sched_bore) && !(p->flags & PF_KTHREAD) &&
++	    p->sched_class == &fair_sched_class)
+ 		inherit_burst(p);
+ 	p->se.burst_penalty = p->se.prev_burst_penalty;
+ }
+@@ -4908,7 +4930,15 @@ int sched_fork(unsigned long clone_flags
+ 	/*
+ 	 * Make sure we do not leak PI boosting priority to the child.
+ 	 */
++#ifdef CONFIG_SCHED_BORE
++	/*
++	 * Use what has been copied to the child. If the parent has been reniced
++	 * since then, its priority would make the child look like a boosted task.
++	 */
++	p->prio = p->normal_prio = normal_prio(p);
++#else // !CONFIG_SCHED_BORE
+ 	p->prio = current->normal_prio;
++#endif // CONFIG_SCHED_BORE
+ 	trace_android_rvh_prepare_prio_fork(p);
+ 
+ 	uclamp_fork(p);
+@@ -10093,7 +10123,8 @@ void __init sched_init(void)
+ 
+ #ifdef CONFIG_SCHED_BORE
+ 	sched_init_bore();
+-	printk(KERN_INFO "BORE (Burst-Oriented Response Enhancer) CPU Scheduler modification 5.1.0 by Masahito Suzuki");
++	printk(KERN_INFO "BORE (Burst-Oriented Response Enhancer) CPU Scheduler modification 5.1.0 by Masahito Suzuki, switched %s\n",
++		sched_bore ? "on" : "off");
+ #endif // CONFIG_SCHED_BORE
+ 
+ 	wait_bit_init();
+diff --git a/kernel/sched/debug.c b/kernel/sched/debug.c
+--- a/kernel/sched/debug.c
++++ b/kernel/sched/debug.c
+@@ -1029,6 +1029,9 @@ void proc_sched_show_task(struct task_st
+ 	__PS("nr_involuntary_switches", p->nivcsw);
+ 
+ 	P(se.load.weight);
++#ifdef CONFIG_SCHED_BORE
++	__PS("bore.score", p->se.burst_score);
++#endif // CONFIG_SCHED_BORE
+ #ifdef CONFIG_SMP
+ 	P(se.avg.load_sum);
+ 	P(se.avg.runnable_sum);
+diff --git a/kernel/sched/fair.c b/kernel/sched/fair.c
+--- a/kernel/sched/fair.c
++++ b/kernel/sched/fair.c
+@@ -138,7 +138,7 @@ static unsigned int normalized_sysctl_sc
+ const_debug unsigned int sysctl_sched_migration_cost	= 500000UL;
+ 
+ #ifdef CONFIG_SCHED_BORE
+-u8   __read_mostly sched_bore                   = 1;
++u8   __read_mostly sched_bore                   = IS_ENABLED(CONFIG_SCHED_BORE_DEFAULT_ON);
+ u8   __read_mostly sched_burst_smoothness_long  = 1;
+ u8   __read_mostly sched_burst_smoothness_short = 0;
+ u8   __read_mostly sched_burst_fork_atavistic   = 2;
+@@ -173,18 +173,38 @@ static inline u64 scale_slice(u64 delta,
+ }
+ 
+ static void update_burst_score(struct sched_entity *se) {
+-struct task_struct *p;
+-u8 prio, prev_prio, new_prio;
++	struct task_struct *p;
++	int prio;
++
+ 	if (!entity_is_task(se)) return;
+ 	p = task_of(se);
+-	prio = p->static_prio - MAX_RT_PRIO;
+-	prev_prio = min(39, prio + se->burst_score);
+ 
+-	se->burst_score = se->burst_penalty >> 2;
++	/*
++	 * Kernel threads are never penalized. With sched_bore=0 nobody is: each
++	 * task gets its plain weight back the next time its runtime is accounted.
++	 */
++	se->burst_score = (READ_ONCE(sched_bore) && !(p->flags & PF_KTHREAD)) ?
++		se->burst_penalty >> 2 : 0;
++
++	/* SCHED_IDLE has a fixed weight. */
++	if (task_has_idle_policy(p)) return;
+ 
+-	new_prio = min(39, prio + se->burst_score);
+-	if (new_prio != prev_prio)
+-		reweight_task(p, new_prio);
++	/*
++	 * The holder of a lock who is boosted by a waiter has the weight of that
++	 * waiter, without a penalty. rt_mutex_setprio() sets it, but not when the
++	 * boost drops from a realtime waiter to a normal one.
++	 */
++	if (p->prio < p->static_prio)
++		prio = max(p->prio - MAX_RT_PRIO, 0);
++	else
++		prio = min(NICE_WIDTH - 1, p->static_prio - MAX_RT_PRIO + se->burst_score);
++
++	/*
++	 * Compare with the weight itself, not with the previous score: a renice
++	 * or the end of a boost sets the weight without knowing the score.
++	 */
++	if (se->load.weight != scale_load(sched_prio_to_weight[prio]))
++		reweight_task(p, prio);
+ }
+ 
+ static void update_burst_penalty(struct sched_entity *se) {
+@@ -270,7 +290,7 @@ static struct ctl_table sched_fair_sysct
+ 		.maxlen		= sizeof(u8),
+ 		.mode		= 0644,
+ 		.proc_handler = proc_dou8vec_minmax,
+-		.extra1		= SYSCTL_ONE,
++		.extra1		= SYSCTL_ZERO,
+ 		.extra2		= SYSCTL_ONE,
+ 	},
+ 	{
+@@ -8217,34 +8237,38 @@ static void yield_task_fair(struct rq *r
+ 	struct cfs_rq *cfs_rq = task_cfs_rq(curr);
+ 	struct sched_entity *se = &curr->se;
+ 
++#ifdef CONFIG_SCHED_BORE
++	/* A yield ends the burst, even if nobody else wants to run. */
++	update_rq_clock(rq);
++	update_curr(cfs_rq);
++	restart_burst(se);
++#endif // CONFIG_SCHED_BORE
+ 	/*
+ 	 * Are we the only task in the tree?
+ 	 */
+-#if !defined(CONFIG_SCHED_BORE)
+ 	if (unlikely(rq->nr_running == 1))
+ 		return;
+ 
+ 	clear_buddies(cfs_rq, se);
+-#endif // CONFIG_SCHED_BORE
+ 
+-	update_rq_clock(rq);
+-	/*
+-	 * Update run-time statistics of the 'current'.
+-	 */
+-	update_curr(cfs_rq);
+ #ifdef CONFIG_SCHED_BORE
+-	restart_burst(se);
+-	if (unlikely(rq->nr_running == 1))
+-		return;
+-
+-	clear_buddies(cfs_rq, se);
+-#endif // CONFIG_SCHED_BORE
+-	/*
+-	 * Tell update_rq_clock() that we've just updated,
+-	 * so we don't do microscopic update in schedule()
+-	 * and double the fastpath cost.
+-	 */
++	/* The clock has been updated above, schedule() need not do it again. */
+ 	rq_clock_skip_update(rq);
++#else // !CONFIG_SCHED_BORE
++	if (curr->policy != SCHED_BATCH) {
++		update_rq_clock(rq);
++		/*
++		 * Update run-time statistics of the 'current'.
++		 */
++		update_curr(cfs_rq);
++		/*
++		 * Tell update_rq_clock() that we've just updated,
++		 * so we don't do microscopic update in schedule()
++		 * and double the fastpath cost.
++		 */
++		rq_clock_skip_update(rq);
++	}
++#endif // CONFIG_SCHED_BORE
+ 
+ 	set_skip_buddy(se);
+ }
+@@ -12203,9 +12227,6 @@ static void task_fork_fair(struct task_s
+ 		update_curr(cfs_rq);
+ 		se->vruntime = curr->vruntime;
+ 	}
+-#ifdef CONFIG_SCHED_BORE
+-	update_burst_score(se);
+-#endif // CONFIG_SCHED_BORE
+ 	place_entity(cfs_rq, se, 1);
+ 
+ 	if (sysctl_sched_child_runs_first && curr && entity_before(curr, se)) {

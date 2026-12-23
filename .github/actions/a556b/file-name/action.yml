@@ -21,6 +21,10 @@ inputs:
     required: true
   unicodefix:
     required: true
+  bore:
+    description: none, off-at-boot or on-at-boot
+    required: false
+    default: none
 
 runs:
   using: composite
@@ -40,6 +44,8 @@ runs:
         [[ "${{ inputs.ipv6_nat }}" == "true" ]] && FILE_NAME="${FILE_NAME}-IPv6_IP-set"
         [[ "${{ inputs.ttl }}" == "true" ]] && FILE_NAME="${FILE_NAME}-TTL"
         [[ "${{ inputs.unicodefix }}" == "true" ]] && FILE_NAME="${FILE_NAME}-UF"
+        [[ "${{ inputs.bore }}" == "on-at-boot" ]] && FILE_NAME="${FILE_NAME}-BORE"
+        [[ "${{ inputs.bore }}" == "off-at-boot" ]] && FILE_NAME="${FILE_NAME}-BORE_off_at_boot"
         [[ "$BUILD_LTO" == "thin" || "$BUILD_LTO" == "full" ]] && FILE_NAME="${FILE_NAME}-LTO_${BUILD_LTO}"
 
         echo "ARTIFACT_BASE=$ARTIFACT_BASE" >> "$GITHUB_ENV"

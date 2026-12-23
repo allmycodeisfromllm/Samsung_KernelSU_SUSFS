@@ -32,6 +32,10 @@ name: Build A556B kernel
 # built and signed by ksun-manager.yml, or both (README, "Our own KernelSU-Next manager"). Only the
 # public certificate is used here; the key is out of reach for this workflow.
 #
+# bore adds the BORE CPU scheduler (patches/a556b-bore), a proof of concept. off-at-boot builds it in
+# but leaves it switched off, the careful choice for a first boot; root switches it on with
+# kernel.sched_bore=1 until the next reboot.
+#
 # On GitHub-hosted runners the Kleaf toolchain (1.7 GB compressed) comes from the
 # repository's Actions cache instead of a 7-minute googlesource download. The build job
 # pipes third-party scripts into bash (KernelSU-Next, SUSFS, NoMount, BBG), so it may only
@@ -135,6 +139,12 @@ on:
         description: WildKernels optimization patches
         type: boolean
         default: true
+      bore:
+        description: BORE CPU scheduler 5.1.0, a proof of concept (off-at-boot = built in, kernel.sched_bore=1 switches it on until the next reboot)
+        required: true
+        type: choice
+        options: [none, off-at-boot, on-at-boot]
+        default: none
       usb_lockscreen:
         description: USB data on the lock screen (CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION) - also builds the five vendor_boot USB modules, checked against stock, as their own artifact; the zip's kernel only differs in its embedded config
         type: boolean
@@ -335,6 +345,13 @@ jobs:
         if: inputs.optimization
         uses: ./.github/actions/optimization
 
+      # after the features above: Droidspaces and the optimization patches edit the same files
+      - name: Add BORE scheduler
+        if: inputs.bore != 'none'
+        uses: ./.github/actions/a556b/bore
+        with:
+          mode: ${{ inputs.bore }}
+
       - name: Kernel configuration (root support, Samsung security off)
         if: inputs.ksun
         uses: ./.github/actions/configs
@@ -360,6 +377,7 @@ jobs:
           ipv6_nat: ${{ inputs.ipv6_nat }}
           ttl: ${{ inputs.ttl }}
           unicodefix: ${{ inputs.unicodefix }}
+          bore: ${{ inputs.bore }}
 
       - name: Configure LTO
         uses: ./.github/actions/lto
@@ -460,6 +478,7 @@ jobs:
             [ -d "$CONFIG/kernel/Baseband-guard" ] && echo "- Baseband-guard: $(git -C "$CONFIG/kernel/Baseband-guard" rev-parse HEAD)"
             [ -d kernel_patches ] && echo "- kernel_patches: $(git -C kernel_patches rev-parse HEAD)"
             [ -d AnyKernel3/.git ] && echo "- AnyKernel3: allmycodeisfromllm/AK3-osm0sis a556b @ $(git -C AnyKernel3 rev-parse HEAD)"
+            [ -n "${BORE_MODE:-}" ] && echo "- BORE scheduler: built in, $BORE_MODE (\`kernel.sched_bore\`)"
             if [ -f AnyKernel3/Image ]; then echo "- Image: $(stat -c %s AnyKernel3/Image) bytes"; else echo "- Image: missing"; fi
             if [ -n "${AK3_ZIP:-}" ] && [ -f "$AK3_ZIP" ]; then
               echo "- zip: ${AK3_ZIP##*/}, $(stat -c %s "$AK3_ZIP") bytes, sha256 \`$(sha256sum "$AK3_ZIP" | cut -d' ' -f1)\`, artifact: ${AK3_ARTIFACT_URL:-not uploaded}"
@@ -553,6 +572,7 @@ jobs:
             [ "${{ inputs.ipv6_nat }}" = true ] && echo "- IP sets and IPv6 NAT"
             [ "${{ inputs.ttl }}" = true ] && echo "- TTL/HL targets"
             [ "${{ inputs.optimization }}" = true ] && echo "- WildKernels optimization patches - https://github.com/WildKernels/kernel_patches"
+            [ "${{ inputs.bore }}" != none ] && echo "- BORE CPU scheduler 5.1.0 (proof of concept), ${{ inputs.bore }}, switch: kernel.sched_bore - https://github.com/firelzrd/bore-scheduler"
             [ "${{ inputs.usb_lockscreen }}" = true ] && echo "- USB data on the lock screen (CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION). Samsung's restriction lives in five modules in vendor_boot, which the AnyKernel3 zip does not touch: they are in $USB_ARTIFACT.zip, checked against the stock modules of firmware ${USB_ARTIFACT##*-for-} only. Without them the restriction stays on; README.txt inside says how to put them into vendor_boot."
             echo "- LTO: ${{ inputs.lto }}"
             echo
