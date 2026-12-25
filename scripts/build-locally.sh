@@ -150,6 +150,8 @@ if [ "$KSUN" = true ] && [ "$SUSFS" = true ]; then
     sed -i '/#include <linux\/pkeys.h>/a #include <linux/page_size_compat.h>' fs/proc/task_mmu.c
   fi
   cfg --enable CONFIG_KSU_SUSFS
+  step "Check SUSFS (actions/a556b/susfs-check)"
+  bash "$BUILDER/.github/actions/a556b/susfs-check/check.sh" "$SUSFS4KSU"
 fi
 
 if [ "$KSUN" = true ] && [ "$NOMOUNT" = true ]; then
@@ -253,10 +255,8 @@ if [ "$OPTIMIZATION" = true ]; then
   patch -p1 < "$P/use_unlikely_wrap_cpufreq.patch"
 fi
 
-if [ "$KSUN" = true ]; then
-  step "Kernel configuration (actions/a556b/configs)"
-  bash "$BUILDER/.github/actions/a556b/configs/apply.sh"
-fi
+step "Kernel configuration (actions/a556b/configs)"
+bash "$BUILDER/.github/actions/a556b/configs/apply.sh"
 
 step "Kernel name (actions/a556b/kernel-name)"
 cd "$COMMON"
@@ -278,6 +278,7 @@ esac
 
 # --- build (actions/a556b/build) --------------------------------------------------------------
 step "bazel build //projects/s5e8845:s5e8845_user"
+bash "$BUILDER/.github/actions/a556b/build/rejects.sh"
 cd "$CONFIG"
 BAZEL_LTO=""; case "$LTO" in thin|full) BAZEL_LTO="--lto=$LTO";; esac
 set -x
@@ -294,6 +295,11 @@ for f in bazel-bin/projects/s5e8845/s5e8845_user/Image bazel-bin/projects/s5e884
 echo "Image: $KERNEL_IMAGE ($(stat -L -c %s "$KERNEL_IMAGE") bytes)"
 cp -L "$KERNEL_IMAGE" "$ANYKERNEL3/Image"
 "$COMMON/scripts/extract-ikconfig" "$ANYKERNEL3/Image" > "$WS/ikconfig.txt"
+# settings that neither a default build nor these options explain: the zip gets a name that says so
+CHANGED=""
+python3 -I "$BUILDER/.github/actions/a556b/ak3zip-prep/settings.py" check "$WS/ikconfig.txt" "ksun=$KSUN" "susfs=$SUSFS" \
+  "nomount=$NOMOUNT" "bbg=$BBG" "droidspace=$DROIDSPACE" "macvlan=$MACVLAN" "ntsync=$NTSYNC" "bbrv3=$BBRV3" \
+  "ipv6_nat=$IPV6_NAT" "ttl=$TTL" "usb_lockscreen=$USB_LOCKSCREEN" "lto=$LTO" || CHANGED=-SETTINGS-CHANGED
 grep -E '^(# )?CONFIG_(UH|RKP|KDP|SECURITY_DEFEX|PROCA|FIVE|LTO_(NONE|CLANG_THIN|CLANG_FULL)|KSU|KSU_SUSFS|NOMOUNT|BBG|NTSYNC|TCP_CONG_BBR3|SYSVIPC|PID_NS|USER_NS|MACVLAN|HZ|MODVERSIONS|MODULE_SIG_PROTECT)( |=)' "$WS/ikconfig.txt" || true
 for bad in CONFIG_UH CONFIG_RKP CONFIG_KDP CONFIG_SECURITY_DEFEX CONFIG_PROCA CONFIG_FIVE; do
   grep -q "^$bad=y" "$WS/ikconfig.txt" && { echo "$bad still enabled"; exit 1; }
@@ -317,6 +323,7 @@ NAME="SM-A556B-${SOURCE_TAG}"
 [ "$TTL" = true ] && NAME="$NAME-TTL"
 [ "$UNICODEFIX" = true ] && NAME="$NAME-UF"
 case "$LTO" in thin|full) NAME="$NAME-LTO_$LTO";; esac
+NAME=$NAME$CHANGED
 mkdir -p "$OUT"
 # the version text the zip prints while flashing: a firmware tag replaces the firmware on its first
 # line, then the source commit is added; then the AnyKernel3's own pack.sh (arm64 + Linux 6.1 check,
@@ -342,3 +349,4 @@ if [ "$USB_LOCKSCREEN" = true ]; then
 fi
 step "done: $OUT/$NAME-AnyKernel3.zip"
 ls -la "$OUT"
+[ -z "$CHANGED" ] || { echo "this kernel has settings nobody chose, see the list above"; exit 1; }

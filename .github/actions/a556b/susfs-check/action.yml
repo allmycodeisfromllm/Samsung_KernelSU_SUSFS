@@ -1,0 +1,17 @@
+name: check SUSFS
+description: >
+  stop unless all of SUSFS is in the kernel tree, with pershoot's commits for KernelSU-Next. WildKernels'
+  susfs-patches step adds them, and says nothing if it has left something out
+
+outputs:
+  revision:
+    description: the commits and the version of SUSFS that are in the kernel
+    value: ${{ steps.check.outputs.revision }}
+
+runs:
+  using: composite
+  steps:
+    - name: rejected parts of the patch, pershoot's commits
+      id: check
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/check.sh" "$SUSFS4KSU"

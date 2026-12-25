@@ -13,6 +13,8 @@ everything of ours lives in separate files so `git merge upstream/main` stays co
 | `.github/actions/a556b/toolchain` + `toolchain/manifest.tsv` | the AOSP Kleaf build system and prebuilts (clang-r487747c, build-tools, bazel, jdk11, sysroots) as pinned gitiles tarballs; on GitHub-hosted runners restored from the Actions cache, which the build jobs can only read and the `toolchain-cache` jobs fill |
 | `.github/actions/a556b/{build,ak3zip-prep,...}` | Bazel build of `//projects/s5e8845:s5e8845_user`, packaging with our AnyKernel3 ([allmycodeisfromllm/AK3-osm0sis](https://github.com/allmycodeisfromllm/AK3-osm0sis/tree/a556b), branch `a556b`, through its `pack.sh`), naming |
 | `.github/actions/a556b/{ksun,configs,optimization}` | our own versions of three WildKernels steps, since their rebuild of December 2026: `ksun` adds KernelSU-Next (theirs is gone), `configs` switches on what root modules need and Samsung's security layers off, `optimization` takes WildKernels' optimization patches but not the settings that now come with them, above all 100 timer ticks per second. The phone's stock modules are compiled for 250, so `ak3zip-prep` stops the build if the finished kernel has another number |
+| `.github/actions/a556b/ak3zip-prep/{settings.py,default.config}` | compares the settings of every finished kernel with those of a default build (see below) |
+| `.github/actions/a556b/susfs-check` | stops the build if WildKernels' SUSFS step has left out one of pershoot's commits for KernelSU-Next or a part of the patch. Before the compiler starts, `build` looks for rejected parts of any other patch |
 | `patches/a556b/` | the small source edits WildKernels carry on their `SM-A556B-Oneui7` branch (include reorders the SUSFS patch needs) |
 | `.github/actions/a556b/bore` + `patches/a556b-bore/` | with `bore`: the BORE CPU scheduler (see below) |
 | `.github/actions/a556b/usb-modules` | with `usb_lockscreen`: `collect.sh` (also run by `scripts/build-locally.sh`) collects the five vendor_boot USB modules built with `CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION` and checks them with `ko_abi.py` against the stock modules (`stock-A556BXXSABYI1.json`: imports and exports with CRCs and namespaces, struct module size, depends/alias); `dlkm_swap.py` puts them into that firmware's vendor_boot image |
@@ -37,7 +39,8 @@ codename `a55x` and slot `_a` (or no slot at all, since `boot_a` is the only tar
 model reports `a55x`, so the zip cannot tell an SM-A556B from other A55 models. `vbmeta`,
 `init_boot`, `vendor_boot`, `vendor_dlkm` and `dtbo` stay stock. Droidspaces works without
 PID/CPU limits (those options would change the stock-module ABI), and SUSFS'
-"hide sus mounts for all processes" must stay off for containers to boot.
+"hide sus mounts for all processes" must stay off for containers to boot. With `ksun=false` the kernel
+has no root, SUSFS or NoMount, but Samsung's security layers are off in it all the same.
 
 `usb_lockscreen` turns off One UI 7's lock-screen USB restriction. Samsung only implements it in five
 modules the phone loads from vendor_boot (`usb_notify_layer`, `usb_notifier`, `usb_typec_manager`,
@@ -57,6 +60,26 @@ image's own and refuses if they are not drop-in replacements; nothing else in th
 `--scan <folder>` adds modules that may import from them, such as vendor_dlkm's. A module that fails
 to load in vendor_boot's first stage stops the boot, so keep a copy of the vendor_boot image you
 change.
+
+### Kernel settings
+
+Most features come from other repositories, always in their newest version, and any of them can start to
+change more than before. In December 2026 WildKernels' optimization step did: 100 timer ticks per second
+instead of 250, autosleep and more, and nothing in the build said so. The phone keeps its stock modules,
+and those are compiled for the old settings.
+
+So every setting of a finished kernel is compared with `default.config`, the settings of a build with the
+default options, and the run summary lists what differs. What the options of the run change is expected
+(`EFFECTS` in `settings.py`). A new option of KernelSU-Next, NoMount or Baseband-guard is only mentioned.
+After any other difference the run fails and nothing is released, but its files are there for a look, as
+`*-SETTINGS-CHANGED`. There is no zip if the timer is wrong or one of Samsung's security layers is on.
+
+Then find out where the change comes from: a merge from WildKernels, a new version of one of the projects,
+or another kernel source. One that is not wanted has to be undone in a step of ours, as
+`a556b/optimization` does it. One that is wanted goes into `default.config`: change its line by hand, or
+make the whole list anew from the `ikconfig.txt` of a run with the default options (artifact `*-Image`):
+
+    python3 -I .github/actions/a556b/ak3zip-prep/settings.py store ikconfig.txt "run <number> of <date>, source <tag>"
 
 ### BORE scheduler (proof of concept)
 

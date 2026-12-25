@@ -1,7 +1,15 @@
 name: prepare ak3
 description: >
-  copy the built Image into the AnyKernel3 folder, sanity-check its embedded config and pack the
-  flashable zip with the AnyKernel3's own pack.sh
+  copy the built Image into the AnyKernel3 folder, compare its settings with a default build's,
+  sanity-check its embedded config and pack the flashable zip with the AnyKernel3's own pack.sh
+
+inputs:
+  options:
+    description: >
+      the options this kernel was built with, as "ksun=true bore=none ...", so that settings somebody
+      changed on purpose are told from others. Without it they are not compared (lkm-test.yml)
+    required: false
+    default: ''
 
 outputs:
   zip:
@@ -10,6 +18,9 @@ outputs:
   name:
     description: its file name, which is also the artifact name when it is uploaded with archive false
     value: ${{ steps.pack.outputs.name }}
+  settings:
+    description: PASS, or FAIL if the options do not explain every setting that differs from a default build
+    value: ${{ steps.settings.outputs.result }}
 
 runs:
   using: composite
@@ -36,6 +47,24 @@ runs:
         echo "Image: $KERNEL_IMAGE ($(stat -L -c %s "$KERNEL_IMAGE") bytes)"
         cp -L "$KERNEL_IMAGE" "$ANYKERNEL3/Image"
         echo "KERNEL_IMAGE=$CONFIG/$KERNEL_IMAGE" >> "$GITHUB_ENV"
+        "$COMMON/scripts/extract-ikconfig" "$KERNEL_IMAGE" > "$GITHUB_WORKSPACE/ikconfig.txt"
+
+    # The features come from other people's repositories, always in their newest version, and any of
+    # them can start to change something else in the kernel. If one does, the zip is still packed, under
+    # a name that says so, and a556b.yml stops after the uploads. What the next step finds is worse: it
+    # stops at once, without a zip, but by then the whole list is in the summary.
+    - name: compare the settings with a default build's
+      id: settings
+      if: inputs.options != ''
+      shell: bash
+      env:
+        OPTIONS: ${{ inputs.options }}
+      run: |
+        set -euo pipefail
+        result=PASS
+        python3 -I "$GITHUB_ACTION_PATH/settings.py" check ikconfig.txt $OPTIONS | tee -a "$GITHUB_STEP_SUMMARY" || result=FAIL
+        echo "result=$result" >> "$GITHUB_OUTPUT"
+        if [ "$result" = FAIL ]; then echo "FILE_NAME=$FILE_NAME-SETTINGS-CHANGED" >> "$GITHUB_ENV"; fi
 
     - name: check the embedded config
       shell: bash
@@ -43,7 +72,6 @@ runs:
         set -euo pipefail
         # Samsung's RKP/KDP/DEFEX/PROCA/FIVE must be off (the configs action switches them off),
         # and the feature options must have made it into the final config.
-        "$COMMON/scripts/extract-ikconfig" "$KERNEL_IMAGE" > ikconfig.txt
         grep -E '^(# )?CONFIG_(UH|RKP|KDP|KDP_NS|KDP_CRED|SECURITY_DEFEX|PROCA|FIVE|LTO_(NONE|CLANG_THIN|CLANG_FULL)|KSU|KSU_SUSFS|NOMOUNT|BBG|NTSYNC|TCP_CONG_BBR3|SYSVIPC|PID_NS|USER_NS|IPC_NS|MACVLAN|IP6_NF_NAT|DISABLE_LOCKSCREEN_USB_RESTRICTION|HZ|SCHED_BORE|SCHED_BORE_DEFAULT_ON|MODVERSIONS|MODULE_SIG|MODULE_SIG_PROTECT|LOCALVERSION)( |=)' ikconfig.txt || true
         for bad in CONFIG_UH CONFIG_RKP CONFIG_KDP CONFIG_SECURITY_DEFEX CONFIG_PROCA CONFIG_FIVE; do
           if grep -q "^$bad=y" ikconfig.txt; then

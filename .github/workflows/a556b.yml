@@ -36,6 +36,10 @@ name: Build A556B kernel
 # but leaves it switched off, the careful choice for a first boot; root switches it on with
 # kernel.sched_bore=1 until the next reboot.
 #
+# A finished kernel is compared with the stored settings of a default build. A difference that the
+# options of the run do not explain puts -SETTINGS-CHANGED into every name and makes the run fail
+# (README, "Kernel settings").
+#
 # On GitHub-hosted runners the Kleaf toolchain (1.7 GB compressed) comes from the
 # repository's Actions cache instead of a 7-minute googlesource download. The build job
 # pipes third-party scripts into bash (KernelSU-Next, SUSFS, NoMount, BBG), so it may only
@@ -86,7 +90,7 @@ on:
         type: string
         default: -Wild
       ksun:
-        description: KernelSU-Next (latest maintainer commit at build time)
+        description: KernelSU-Next (latest maintainer commit at build time) - false also leaves out SUSFS and NoMount, but Samsung's security layers are off all the same
         type: boolean
         default: true
       susfs:
@@ -209,10 +213,10 @@ jobs:
       || 'ubuntu-latest' }}
     # the larger runner bills per minute, so a hung job there is cut off after two hours
     timeout-minutes: ${{ inputs.runner == 'github-large' && 120 || 300 }}
-    # for the release job: the zip's file name (= its artifact name) and the AnyKernel3 commit
+    # for the release job: the zip's file name (= its artifact name) and what it was built from
     outputs:
       ak3_zip: ${{ steps.ak3.outputs.name }}
-      ak3_sha: ${{ steps.deps.outputs.ak3_sha }}
+      revisions: ${{ steps.revisions.outputs.list }}
       usb_artifact: ${{ steps.usb.outputs.artifact }}
 
     steps:
@@ -266,7 +270,6 @@ jobs:
 
       # ---- sources ----
       - name: WildKernels patches and our AnyKernel3
-        id: deps
         uses: ./.github/actions/a556b/dependencies
 
       - name: Kernel source
@@ -304,6 +307,12 @@ jobs:
         uses: ./.github/actions/susfs-patches
         with:
           flavor: next   # with pershoot's SUSFS commits for KernelSU-Next
+
+      # WildKernels' step goes on without a word if those commits or parts of the patch are missing
+      - name: Check SUSFS
+        id: susfs
+        if: inputs.ksun && inputs.susfs
+        uses: ./.github/actions/a556b/susfs-check
 
       - name: Add NoMount
         if: inputs.ksun && inputs.nomount
@@ -355,8 +364,8 @@ jobs:
         with:
           mode: ${{ inputs.bore }}
 
+      # without KernelSU too: ak3zip-prep only takes a kernel with Samsung's security layers off
       - name: Kernel configuration (root support, Samsung security off)
-        if: inputs.ksun
         uses: ./.github/actions/a556b/configs
 
       - name: Kernel name
@@ -394,6 +403,12 @@ jobs:
       - name: Prepare AnyKernel3
         id: ak3
         uses: ./.github/actions/a556b/ak3zip-prep
+        with:
+          options: >-
+            ksun=${{ inputs.ksun }} susfs=${{ inputs.susfs }} nomount=${{ inputs.nomount }} bbg=${{ inputs.bbg }}
+            droidspace=${{ inputs.droidspace }} macvlan=${{ inputs.macvlan }} ntsync=${{ inputs.ntsync }}
+            bbrv3=${{ inputs.bbrv3 }} ipv6_nat=${{ inputs.ipv6_nat }} ttl=${{ inputs.ttl }} bore=${{ inputs.bore }}
+            usb_lockscreen=${{ inputs.usb_lockscreen }} lto=${{ inputs.lto }}
 
       # The flashable zip itself, not a zip around it: with archive false the artifact is
       # named after the file, <FILE_NAME>-AnyKernel3.zip (name only feeds the action's log).
@@ -436,6 +451,12 @@ jobs:
           echo "::error::the USB lock-screen modules are not drop-in replacements for the stock ones (abi-check.txt in their artifact)"
           exit 1
 
+      - name: Stop on settings nobody chose
+        if: steps.ak3.outputs.settings != 'PASS'
+        run: |
+          echo "::error::this kernel has other settings than a default build with these options (list in the run summary), so everything is uploaded as -SETTINGS-CHANGED"
+          exit 1
+
       - name: Collect patch rejects
         if: ${{ always() }}
         run: |
@@ -460,27 +481,46 @@ jobs:
           name: ${{ env.FILE_NAME || 'build' }}-Rejected-Patches
           path: ./patch-rejects/**
 
+      # From the checkouts themselves, for the summary and for the release notes: the branches they
+      # come from can have moved on since.
+      - name: Component revisions
+        id: revisions
+        if: ${{ always() }}
+        env:
+          SUSFS: ${{ steps.susfs.outputs.revision }}
+        run: |
+          revision() {  # revision NAME FOLDER [VERSION]: nothing if there is no repository of its own in FOLDER
+            [ -e "$2/.git" ] || return 0
+            local ref
+            ref=$(git -C "$2" symbolic-ref -q --short HEAD || git -C "$2" describe --tags --exact-match 2>/dev/null || echo "no branch")
+            echo "- $1: $(git -C "$2" config remote.origin.url) $(git -C "$2" rev-parse HEAD) ($ref${3:+, $3})"
+          }
+          {
+            echo "list<<END"
+            echo "- source: https://github.com/allmycodeisfromllm/A556B-source ${SOURCE_SHA:-?} (${SOURCE_TAG:-?})"
+            revision KernelSU-Next "$CONFIG/kernel/KernelSU-Next" "${KSU_GIT_TAG:-?} / ${KSU_VERSION:-?}, UAPI ${KSU_UAPI:-?}"
+            if [ -n "$SUSFS" ]; then echo "- SUSFS: $SUSFS"; fi
+            revision NoMount "$CONFIG/kernel/NoMount"
+            revision Baseband-guard "$CONFIG/kernel/Baseband-guard"
+            revision "WildKernels' patches" kernel_patches
+            revision AnyKernel3 AnyKernel3
+            echo END
+          } | tee -a "$GITHUB_OUTPUT"
+
       - name: Build summary
         if: ${{ always() }}
         run: |
           {
             echo "## ${FILE_NAME:-build}"
-            echo "- source: ${SOURCE_TAG:-?} (\`${SOURCE_SHA:-?}\`) of allmycodeisfromllm/A556B-source @ \`${{ inputs.source_ref }}\`"
             echo "- runner: ${{ inputs.runner == 'github-large' && format('kernel-{0}', inputs.large_size) || inputs.runner }}, LTO: ${{ inputs.lto }}"
             echo "- Kleaf toolchain: ${{ steps.toolchain.outputs.source || 'not installed' }}"
+            echo "$REVISIONS"
             if [ -d "$CONFIG/kernel/KernelSU-Next" ]; then
-              KSUN_SHA=$(git -C "$CONFIG/kernel/KernelSU-Next" rev-parse HEAD)
-              echo "- KernelSU-Next: $KSUN_SHA (${KSU_GIT_TAG:-} / ${KSU_VERSION:-}), UAPI ${KSU_UAPI:-?}"
               echo "- trusted managers (${{ inputs.managers }}): \`${KSU_MANAGER_LIST:-see Kbuild}\`"
               if [ "${{ inputs.susfs }}" = true ]; then
-                echo "- our manager app for this kernel: \`gh workflow run ksun-manager.yml -R $GITHUB_REPOSITORY -f ksun_ref=$KSUN_SHA\`"
+                echo "- our manager app for this kernel: \`gh workflow run ksun-manager.yml -R $GITHUB_REPOSITORY -f ksun_ref=$(git -C "$CONFIG/kernel/KernelSU-Next" rev-parse HEAD)\`"
               fi
             fi
-            [ -d susfs4ksu ] && echo "- susfs4ksu: $(git -C susfs4ksu rev-parse HEAD)"
-            [ -d "$CONFIG/kernel/NoMount" ] && echo "- NoMount: $(git -C "$CONFIG/kernel/NoMount" rev-parse HEAD)"
-            [ -d "$CONFIG/kernel/Baseband-guard" ] && echo "- Baseband-guard: $(git -C "$CONFIG/kernel/Baseband-guard" rev-parse HEAD)"
-            [ -d kernel_patches ] && echo "- kernel_patches: $(git -C kernel_patches rev-parse HEAD)"
-            [ -d AnyKernel3/.git ] && echo "- AnyKernel3: allmycodeisfromllm/AK3-osm0sis a556b @ $(git -C AnyKernel3 rev-parse HEAD)"
             [ -n "${BORE_MODE:-}" ] && echo "- BORE scheduler: built in, $BORE_MODE (\`kernel.sched_bore\`)"
             if [ -f AnyKernel3/Image ]; then echo "- Image: $(stat -c %s AnyKernel3/Image) bytes"; else echo "- Image: missing"; fi
             if [ -n "${AK3_ZIP:-}" ] && [ -f "$AK3_ZIP" ]; then
@@ -496,6 +536,7 @@ jobs:
             if [ -f patch-rejects/index.txt ]; then echo "- rejected hunks:"; sed 's/^/  - /' patch-rejects/index.txt; fi
           } >> "$GITHUB_STEP_SUMMARY"
         env:
+          REVISIONS: ${{ steps.revisions.outputs.list }}
           AK3_ARTIFACT_URL: ${{ steps.ak3_upload.outputs.artifact-url }}
           USB_ARTIFACT_URL: ${{ steps.usb_upload.outputs.artifact-url }}
           USB_DIR: ${{ steps.usb.outputs.dir }}
@@ -545,15 +586,6 @@ jobs:
           echo "NEW_TAG=$NEW_TAG" >> "$GITHUB_ENV"
           echo "tag: $NEW_TAG"
 
-      - name: Component revisions
-        run: |
-          {
-            echo "KSUN_HASH=$(git ls-remote https://github.com/pershoot/KernelSU-Next.git refs/heads/dev-susfs | cut -f1)"
-            echo "SUSFS_61=$(git ls-remote https://gitlab.com/simonpunk/susfs4ksu.git refs/heads/gki-android14-6.1 | cut -f1)"
-            echo "BBG_HASH=$(git ls-remote https://github.com/vc-teahouse/Baseband-guard.git refs/heads/main | cut -f1)"
-            echo "NM_HASH=$(git ls-remote https://github.com/maxsteeel/nomount.git refs/heads/dev | cut -f1)"
-          } >> "$GITHUB_ENV"
-
       - name: Release notes
         run: |
           {
@@ -562,10 +594,10 @@ jobs:
             echo "Flash the AnyKernel3 zip with the KernelSU-Next manager, Kernel Flasher or a custom recovery. Built for the SM-A556B: the zip writes the kernel into boot_a (slot A) only and stops unless the phone reports the Galaxy A55 codename a55x and slot A. Other A55 models report the same codename, so check your model first. vbmeta, init_boot, vendor_boot, vendor_dlkm and dtbo stay stock."
             echo
             echo "Features:"
-            [ "${{ inputs.ksun }}" = true ] && echo "- KernelSU-Next (pershoot dev-susfs) - https://github.com/KernelSU-Next/KernelSU-Next"
+            [ "${{ inputs.ksun }}" = true ] && echo "- KernelSU-Next - https://github.com/KernelSU-Next/KernelSU-Next"
             [ "${{ inputs.ksun }}" = true ] && [ "${{ inputs.managers }}" = own ] && echo "- This kernel only obeys the KernelSU-Next manager signed by this repository (ksun-manager.yml), not the official app"
             [ "${{ inputs.ksun }}" = true ] && [ "${{ inputs.managers }}" = own+official ] && echo "- This kernel also obeys the KernelSU-Next manager signed by this repository (ksun-manager.yml)"
-            [ "${{ inputs.ksun }}" = true ] && [ "${{ inputs.susfs }}" = true ] && echo "- SUSFS v2.3 with inline hooks - https://gitlab.com/simonpunk/susfs4ksu"
+            [ "${{ inputs.ksun }}" = true ] && [ "${{ inputs.susfs }}" = true ] && echo "- SUSFS with inline hooks - https://gitlab.com/simonpunk/susfs4ksu"
             [ "${{ inputs.ksun }}" = true ] && [ "${{ inputs.nomount }}" = true ] && echo "- NoMount - https://github.com/maxsteeel/nomount"
             [ "${{ inputs.bbg }}" = true ] && echo "- Baseband Guard - https://github.com/vc-teahouse/Baseband-guard"
             [ "${{ inputs.unicodefix }}" = true ] && echo "- Unicode path-traversal detection fix"
@@ -579,15 +611,11 @@ jobs:
             [ "${{ inputs.usb_lockscreen }}" = true ] && echo "- USB data on the lock screen (CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION). Samsung's restriction lives in five modules in vendor_boot, which the AnyKernel3 zip does not touch: they are in $USB_ARTIFACT.zip, checked against the stock modules of firmware ${USB_ARTIFACT##*-for-} only. Without them the restriction stays on; README.txt inside says how to put them into vendor_boot."
             echo "- LTO: ${{ inputs.lto }}"
             echo
-            echo "Revisions at build time:"
-            echo "- KernelSU-Next: $KSUN_HASH"
-            echo "- susfs4ksu gki-android14-6.1: $SUSFS_61"
-            echo "- Baseband-guard: $BBG_HASH"
-            echo "- NoMount: $NM_HASH"
-            echo "- AnyKernel3 (allmycodeisfromllm/AK3-osm0sis a556b): $AK3_SHA"
+            echo "Built from:"
+            echo "$REVISIONS"
           } > release_body.md
         env:
-          AK3_SHA: ${{ needs.build.outputs.ak3_sha }}
+          REVISIONS: ${{ needs.build.outputs.revisions }}
           USB_ARTIFACT: ${{ needs.build.outputs.usb_artifact }}
 
       - name: Publish

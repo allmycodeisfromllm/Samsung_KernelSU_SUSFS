@@ -9,6 +9,10 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: stop if part of a patch was rejected
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/rejects.sh"
+
     - name: bazel build //projects/s5e8845:s5e8845_user
       shell: bash
       run: |

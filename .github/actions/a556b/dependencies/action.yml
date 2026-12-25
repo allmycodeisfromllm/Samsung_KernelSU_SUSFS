@@ -3,16 +3,10 @@ description: >
   WildKernels' patch collection, always at its latest commit, and the A55's own AnyKernel3
   (allmycodeisfromllm/AK3-osm0sis, branch a556b)
 
-outputs:
-  ak3_sha:
-    description: commit of the AnyKernel3 the zip is packed with
-    value: ${{ steps.clone.outputs.ak3_sha }}
-
 runs:
   using: composite
   steps:
     - name: clone kernel patches and AnyKernel3
-      id: clone
       shell: bash
       run: |
         set -euo pipefail
@@ -27,4 +21,3 @@ runs:
         git clone -q --depth 1 -b a556b https://github.com/allmycodeisfromllm/AK3-osm0sis.git AnyKernel3
         echo "kernel_patches: $(git -C kernel_patches rev-parse --short HEAD)"
         echo "AnyKernel3:     $(git -C AnyKernel3 rev-parse --short HEAD) (AK3-osm0sis a556b)"
-        echo "ak3_sha=$(git -C AnyKernel3 rev-parse HEAD)" >> "$GITHUB_OUTPUT"
