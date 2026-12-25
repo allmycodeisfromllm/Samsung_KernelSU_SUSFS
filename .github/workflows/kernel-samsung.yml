@@ -10,7 +10,22 @@ on:
       susfs:
         required: true
         type: string
+      susfs_510_commit:
+        required: true
+        type: string
+      susfs_515_commit:
+        required: true
+        type: string
+      susfs_61_commit:
+        required: true
+        type: string
+      susfs_66_commit:
+        required: true
+        type: string
       bbg:
+        required: true
+        type: string
+      bbg_commit:
         required: true
         type: string
       unicodefix:
@@ -19,10 +34,23 @@ on:
       nomount:
         required: true
         type: string
-      ksun:
+      nomount_commit:
         required: true
         type: string
+      root_flavor:
+        required: true
+        type: string
+      root_commit:
+        required: false
+        type: string
+        default: 
       droidspace:
+        required: true
+        type: string
+      usb_arsenal:
+        required: true
+        type: string
+      usb_arsenal_commit:
         required: true
         type: string
       ntsync:
@@ -51,11 +79,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - branch: "SM-S938B-Oneui9"
+            build_type: "Bazel"
           - branch: "SM-S938B-Oneui8.5"
             build_type: "Bazel"
           - branch: "SM-S938B-Oneui7"
             build_type: "Bazel"
           - branch: "SM-S936N-Oneui7"
+            build_type: "Bazel"
+          - branch: "SM-S931B-Oneui9"
             build_type: "Bazel"
           - branch: "SM-S931B-Oneui8.5"
             build_type: "Bazel"
@@ -70,6 +102,8 @@ jobs:
           - branch: "SM-A566B-Oneui7"
             build_type: "Bazel"
           - branch: "SM-A146P-Oneui7-Mediatek"
+            build_type: "Bazel"
+          - branch: "SM-A366B-Oneui7"
             build_type: "Bazel"
           - branch: "SM-S928B-Oneui9"
             build_type: "Bazel"
@@ -93,6 +127,14 @@ jobs:
             build_type: "Bazel"
           - branch: "SM-S926B-Oneui7"
             build_type: "Bazel"
+          - branch: "SM-S921B-Oneui9"
+            build_type: "Bazel"
+          - branch: "SM-S921B-Oneui8.5"
+            build_type: "Bazel"
+          - branch: "SM-S921B-Oneui8"
+            build_type: "Bazel"
+          - branch: "SM-S921B-Oneui7"
+            build_type: "Bazel"
           - branch: "SM-X926B-Oneui6.1"
             build_type: "Bazel"
           - branch: "SM-F741B-Oneui8"
@@ -109,6 +151,8 @@ jobs:
             build_type: "Bazel"
           - branch: "SM-A546E-Oneui8.5"
             build_type: "make"
+          - branch: "SM-A546B-Oneui9"
+            build_type: "make"
           - branch: "SM-A546B-Oneui8"
             build_type: "make"
           - branch: "SM-A546B-Oneui7"
@@ -123,7 +167,13 @@ jobs:
             build_type: "make"
           - branch: "SM-A057F-Oneui6.1"
             build_type: "Bazel"
-          - branch: "SM-A057M-Oneui7"
+          - branch: "SM-A057M-Oneui7-DZH1"
+            build_type: "Bazel"
+          - branch: "SM-A057M-Oneui7-DZF1"
+            build_type: "Bazel"
+          - branch: "SM-A057M-Oneui7-DYJ1"
+            build_type: "Bazel"
+          - branch: "SM-X716B-Oneui9"
             build_type: "Bazel"
           - branch: "SM-X710-Oneui6.1.1"
             build_type: "Bazel"
@@ -132,6 +182,8 @@ jobs:
           - branch: "SM-F946N-Oneui7"
             build_type: "Bazel"
           - branch: "SM-F946B-Oneui8"
+            build_type: "Bazel"
+          - branch: "SM-S916B-Oneui9"
             build_type: "Bazel"
           - branch: "SM-S916B-Oneui8.5"
             build_type: "Bazel"
@@ -147,11 +199,9 @@ jobs:
             build_type: "Bazel"
           - branch: "SM-S918B-Oneui7"
             build_type: "Bazel"
-          - branch: "SM-M146B-Oneui7"
+          - branch: "SM-M146B-Oneui7-DYJ2"
             build_type: "make"
           - branch: "SM-S911B-Oneui8.5"
-            build_type: "Bazel"
-          - branch: "SM-S911B-Oneui8"
             build_type: "Bazel"
           - branch: "SM-S911B-Oneui8"
             build_type: "Bazel"
@@ -173,6 +223,8 @@ jobs:
             build_type: "make"
           - branch: "SM-M556B-Oneui8"
             build_type: "make"
+          - branch: "SM-S908N-Oneui8"
+            build_type: "make"
           - branch: "SM-S908B-Oneui8"
             build_type: "make"
           - branch: "SM-A075M-Oneui7"
@@ -186,6 +238,10 @@ jobs:
           - branch: "SM-A356E-Oneui8.5"
             build_type: "make"
           - branch: "SM-S711B-Oneui8.5"
+            build_type: "make"
+          - branch: "SM-A155M-Oneui7-CYF1"
+            build_type: "make"
+          - branch: "SM-A155M-Oneui6.1"
             build_type: "make"
           - branch: "SM-S711B-LOS24.0"
             build_type: "make"
@@ -201,11 +257,20 @@ jobs:
       branch: ${{ matrix.branch }}
       build_type: ${{ matrix.build_type }}
       susfs: ${{ inputs.susfs }}
+      susfs_510_commit: ${{ inputs.susfs_510_commit }}
+      susfs_515_commit: ${{ inputs.susfs_515_commit }}
+      susfs_61_commit: ${{ inputs.susfs_61_commit }}
+      susfs_66_commit: ${{ inputs.susfs_66_commit }}
       bbg: ${{ inputs.bbg }}
+      bbg_commit: ${{ inputs.bbg_commit }}
       unicodefix: ${{ inputs.unicodefix }}
       nomount: ${{ inputs.nomount }}
-      ksun: ${{ inputs.ksun }}
+      nomount_commit: ${{ inputs.nomount_commit }}
+      root_flavor: ${{ inputs.root_flavor }}
+      root_commit: ${{ inputs.root_commit }}
       droidspace: ${{ inputs.droidspace }}
+      usb_arsenal: ${{ inputs.usb_arsenal }}
+      usb_arsenal_commit: ${{ inputs.usb_arsenal_commit }}
       ntsync: ${{ inputs.ntsync }}
       bbrv3: ${{ inputs.bbrv3 }}
       ipv6_nat: ${{ inputs.ipv6_nat }}

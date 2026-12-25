@@ -15,7 +15,22 @@ on:
       susfs:
         required: true
         type: string
+      susfs_510_commit:
+        required: true
+        type: string
+      susfs_515_commit:
+        required: true
+        type: string
+      susfs_61_commit:
+        required: true
+        type: string
+      susfs_66_commit:
+        required: true
+        type: string
       bbg:
+        required: true
+        type: string
+      bbg_commit:
         required: true
         type: string
       unicodefix:
@@ -24,10 +39,23 @@ on:
       nomount:
         required: true
         type: string
-      ksun:
+      nomount_commit:
         required: true
         type: string
+      root_flavor:
+        required: true
+        type: string
+      root_commit:
+        required: false
+        type: string
+        default: 
       droidspace:
+        required: true
+        type: string
+      usb_arsenal:
+        required: true
+        type: string
+      usb_arsenal_commit:
         required: true
         type: string
       ntsync:
@@ -51,7 +79,7 @@ on:
 
 jobs:
   build-samsung-gki:
-    name: "${{ inputs.branch }}"
+    name: "${{ inputs.branch }} [${{ inputs.root_flavor }}]"
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -73,6 +101,17 @@ jobs:
          else
           BUILD_LTO="default" && echo "BUILD_LTO=$BUILD_LTO" >> $GITHUB_ENV
          fi
+        
+      - name: Store commits as env variable
+        run: |
+         SUSFS_510_COMMIT=${{ inputs.susfs_510_commit }} && echo "SUSFS_510_COMMIT=$SUSFS_510_COMMIT" >> $GITHUB_ENV
+         SUSFS_515_COMMIT=${{ inputs.susfs_515_commit }} && echo "SUSFS_515_COMMIT=$SUSFS_515_COMMIT" >> $GITHUB_ENV
+         SUSFS_61_COMMIT=${{ inputs.susfs_61_commit }} && echo "SUSFS_61_COMMIT=$SUSFS_61_COMMIT" >> $GITHUB_ENV
+         SUSFS_66_COMMIT=${{ inputs.susfs_66_commit }} && echo "SUSFS_66_COMMIT=$SUSFS_66_COMMIT" >> $GITHUB_ENV
+         ROOT_COMMIT=${{ inputs.root_commit }} && echo "ROOT_COMMIT=$ROOT_COMMIT" >> $GITHUB_ENV
+         NOMOUNT_COMMIT=${{ inputs.nomount_commit }} && echo "NOMOUNT_COMMIT=$NOMOUNT_COMMIT" >> $GITHUB_ENV
+         USB_COMMIT=${{ inputs.usb_arsenal_commit }} && echo "USB_COMMIT=$USB_COMMIT" >> $GITHUB_ENV
+         BBG_COMMIT=${{ inputs.bbg_commit }} && echo "BBG_COMMIT=$BBG_COMMIT" >> $GITHUB_ENV
         
       - name: Free Disk Space
         if: true
@@ -123,15 +162,30 @@ jobs:
             rm "$file"
           done
 
-      - name: Add KernelSU-Next
-        if: inputs.ksun == 'true'
-        uses: ./.github/actions/ksun
+      - name: Setup selected root implementation
+        if: inputs.root_flavor != 'none'
+        uses: ./.github/actions/root-setup
         with:
+          flavor: ${{ inputs.root_flavor }}
           susfs: ${{ inputs.susfs }}
         
       - name: Add SUSFS
         if: inputs.susfs == 'true'
         uses: ./.github/actions/susfs-patches
+        with:
+          flavor: ${{ inputs.root_flavor }}
+
+      - name: Disable Samsung security modules for SUSFS
+        if: inputs.susfs == 'true' && inputs.root_flavor != 'none'
+        run: |
+          # Carried over from the old ksun action: SUSFS does not co-exist with
+          # Samsung's KDP / RKP / DEFEX hooks on these trees.
+          "$COMMON/scripts/config" --file "$GKI_DEFCONFIG" \
+            --disable CONFIG_KSU_SAMSUNG_KDP \
+            --disable CONFIG_KSU_SAMSUNG_RKP \
+            --disable CONFIG_KSU_SAMSUNG_DEFEX \
+            --disable CONFIG_KSU_SAMSUNG_NO_PATCH_TEXT
+          echo "Disabled Samsung KDP/RKP/DEFEX for SUSFS"
 
       - name: add nomount
         if: inputs.nomount == 'true'
@@ -149,6 +203,14 @@ jobs:
         if: inputs.droidspace == 'true'
         uses: ./.github/actions/droidspaces
 
+      - name: Add usb-arsenal support
+        if: inputs.usb_arsenal == 'true'
+        uses: ./.github/actions/usb-arsenal
+
+      - name: Add ptrace patch
+        if: env.KERNEL_VER == '5.10' || env.KERNEL_VER == '5.15'
+        uses: ./.github/actions/ptrace
+        
       - name: Add ntsync
         if: inputs.ntsync == 'true'
         uses: ./.github/actions/ntsync
@@ -174,7 +236,7 @@ jobs:
 #        uses: ./.github/actions/6.6-fix
 
       - name: Set Kernel Configuration Variables
-        if: inputs.ksun == 'true'
+        if: inputs.root_flavor != 'none'
         uses: ./.github/actions/configs
          
       - name: Change Kernel Name and clean dirty
@@ -186,7 +248,7 @@ jobs:
       - name: Set file name
         uses: ./.github/actions/file-name
         with:
-         ksun: ${{ inputs.ksun }}
+         root_flavor: ${{ inputs.root_flavor }}
          susfs: ${{ inputs.susfs }}
          nomount: ${{ inputs.nomount }}
          bbg: ${{ inputs.bbg }}
@@ -196,6 +258,7 @@ jobs:
          ipv6_nat: ${{ inputs.ipv6_nat }}
          ttl: ${{ inputs.ttl }}
          unicodefix: ${{ inputs.unicodefix }}
+         usb-arsenal: ${{ inputs.usb-arsenal }}
 
       - name: configure LTO
         uses: ./.github/actions/lto
@@ -263,15 +326,11 @@ jobs:
           echo "- **BBG**: Installed" >> build_summary.md
           echo "" >> build_summary.md
 
-          # Get KernelSU-Next commit
-          if [ -d "$CONFIG/KernelSU-Next" ]; then
-            cd "$CONFIG/KernelSU-Next"
-            KSUN_COMMIT=$(git rev-parse HEAD)
-            KSUN_URL="https://github.com/WildKernels/KernelSU-Next/commit/$KSUN_COMMIT"
-            echo "- **KernelSU-Next**: [$KSUN_COMMIT]($KSUN_URL)" >> "$GITHUB_WORKSPACE/build_summary.md"
-            cd "$GITHUB_WORKSPACE"
+          # Root implementation, exported by the root-setup action
+          if [ -n "${ROOT_MANAGER:-}" ] && [ -n "${ROOT_COMMIT:-}" ]; then
+            echo "- **${ROOT_MANAGER}**: \`${ROOT_COMMIT}\` (${ROOT_VERSION:-unknown})" >> "$GITHUB_WORKSPACE/build_summary.md"
           else
-            echo "- **KernelSU-Next**: not present" >> build_summary.md
+            echo "- **Root implementation**: not present" >> build_summary.md
           fi
           
           # Get Baseband-guard commit

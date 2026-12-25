@@ -27,11 +27,18 @@ on:
           - full
         default: default
 
-      ksun:
-        description: "KSUN"
-        required: false
-        default: true
-        type: boolean
+      root_flavor:
+        description: "Root implementation"
+        required: true
+        type: choice
+        options:
+          - KernelSU-Next
+          - KernelSU
+          - BakaSU
+          - FinaSU
+          - All
+          - none
+        default: KernelSU-Next
 
       susfs:
         description: "SUSFS"
@@ -63,6 +70,12 @@ on:
         type: boolean
         default: true
 
+      usb_arsenal:
+        description: "USB-Arsenal"
+        required: false
+        type: boolean
+        default: true
+
       ntsync:
         description: "NTsync"
         required: false
@@ -74,7 +87,7 @@ on:
         required: false
         type: boolean
         default: true
-
+       
       ipv6_nat:
        description: "IPv6_NAT & IP-SET"
        required: false
@@ -95,16 +108,92 @@ on:
 
 jobs:
 
+  resolve-roots:
+    runs-on: ubuntu-latest
+    outputs:
+      ksun_commit: ${{ steps.pins.outputs.ksun_commit }}
+      ksu_commit: ${{ steps.pins.outputs.ksu_commit }}
+      bakasu_commit: ${{ steps.pins.outputs.bakasu_commit }}
+      finasu_commit: ${{ steps.pins.outputs.finasu_commit }}
+      susfs_510: ${{ steps.pins.outputs.susfs_510 }}
+      susfs_515: ${{ steps.pins.outputs.susfs_515 }}
+      susfs_61: ${{ steps.pins.outputs.susfs_61 }}
+      susfs_66: ${{ steps.pins.outputs.susfs_66 }}
+      bbg_commit: ${{ steps.pins.outputs.bbg_commit }}
+      nm_commit: ${{ steps.pins.outputs.nm_commit }}
+      usb_commit: ${{ steps.pins.outputs.usb_commit }}
+    steps:
+      - name: Resolve and align root commits
+        id: pins
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          emit() {
+            if ! [[ "$2" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "Failed to resolve $1 (got: ${2:-empty})" >&2
+              exit 1
+            fi
+            echo "$1=$2" >> "$GITHUB_OUTPUT"
+          }
+
+          if [ "${{ inputs.susfs }}" = "true" ]; then
+            KSUN_BRANCH="dev-susfs"
+            SUKI_BRANCH="builtin"
+          else
+            KSUN_BRANCH="dev"
+            SUKI_BRANCH="main"
+          fi
+          TIP_KSUN=$(git ls-remote https://github.com/pershoot/KernelSU-Next.git "refs/heads/$KSUN_BRANCH" | cut -f1)
+          TIP_KSU=$(git ls-remote https://github.com/tiann/KernelSU.git refs/heads/main | cut -f1)
+          TIP_BAKASU=$(git ls-remote https://github.com/Baka-SU/BakaSU.git refs/heads/main | cut -f1)
+          TIP_FINASU=$(git ls-remote https://github.com/LyraVoid/FinaSU.git refs/heads/master | cut -f1)
+
+          TIP_SUSFS_510=$(git ls-remote https://gitlab.com/simonpunk/susfs4ksu.git refs/heads/gki-android12-5.10 | cut -f1)
+          TIP_SUSFS_515=$(git ls-remote https://gitlab.com/simonpunk/susfs4ksu.git refs/heads/gki-android13-5.15 | cut -f1)
+          TIP_SUSFS_61=$(git ls-remote https://gitlab.com/simonpunk/susfs4ksu.git refs/heads/gki-android14-6.1 | cut -f1)
+          TIP_SUSFS_66=$(git ls-remote https://gitlab.com/simonpunk/susfs4ksu.git refs/heads/gki-android15-6.6 | cut -f1)
+          TIP_BBG=$(git ls-remote https://github.com/vc-teahouse/Baseband-guard.git refs/heads/main | cut -f1)
+          TIP_NM=$(git ls-remote https://github.com/maxsteeel/nomount.git refs/heads/master | cut -f1)
+          TIP_USB=$(git ls-remote https://github.com/ravindu644/USB-Arsenal.git refs/heads/main | awk '$2 == "refs/heads/main" {print $1; exit}')
+
+          emit ksun_commit "$TIP_KSUN"
+          emit ksu_commit "$TIP_KSU"
+          emit bakasu_commit "$TIP_BAKASU"
+          emit finasu_commit "$TIP_FINASU"
+          emit susfs_510 "$TIP_SUSFS_510"
+          emit susfs_515 "$TIP_SUSFS_515"
+          emit susfs_61 "$TIP_SUSFS_61"
+          emit susfs_66 "$TIP_SUSFS_66"
+          emit bbg_commit "$TIP_BBG"
+          emit nm_commit "$TIP_NM"
+          emit usb_commit "$TIP_USB"
+
   build-samsung:
+    needs: resolve-roots
+    strategy:
+      fail-fast: false
+      matrix:
+        # One run per selected root implementation; `All` fans out over all flavors.
+        flavor: ${{ fromJSON(inputs.root_flavor == 'All' && '["next","kernelsu","bakasu","finasu"]' || inputs.root_flavor == 'KernelSU-Next' && '["next"]' || inputs.root_flavor == 'KernelSU' && '["kernelsu"]' || inputs.root_flavor == 'BakaSU' && '["bakasu"]' || inputs.root_flavor == 'FinaSU' && '["finasu"]' || '["none"]') }}
     uses: ./.github/workflows/kernel-samsung.yml
     secrets: inherit
     with:
       susfs: ${{ inputs.susfs }}
+      susfs_510_commit: ${{ needs.resolve-roots.outputs.susfs_510 }}
+      susfs_515_commit: ${{ needs.resolve-roots.outputs.susfs_515 }}
+      susfs_61_commit: ${{ needs.resolve-roots.outputs.susfs_61 }}
+      susfs_66_commit: ${{ needs.resolve-roots.outputs.susfs_66 }}
       bbg: ${{ inputs.bbg }}
+      bbg_commit: ${{ needs.resolve-roots.outputs.bbg_commit }}
       unicodefix: ${{ inputs.unicodefix }}
       nomount: ${{ inputs.nomount }}
-      ksun: ${{ inputs.ksun }}
+      nomount_commit: ${{ needs.resolve-roots.outputs.nm_commit }}
+      root_flavor: ${{ matrix.flavor }}
+      root_commit: ${{ matrix.flavor == 'next' && needs.resolve-roots.outputs.ksun_commit || matrix.flavor == 'kernelsu' && needs.resolve-roots.outputs.ksu_commit || matrix.flavor == 'bakasu' && needs.resolve-roots.outputs.bakasu_commit || matrix.flavor == 'finasu' && needs.resolve-roots.outputs.finasu_commit || '' }}
       droidspace: ${{ inputs.droidspace }}
+      usb_arsenal: ${{ inputs.usb_arsenal }}
+      usb_arsenal_commit: ${{ needs.resolve-roots.outputs.usb_commit }}
       ntsync: ${{ inputs.ntsync }}
       bbrv3: ${{ inputs.bbrv3 }}
       ipv6_nat: ${{ inputs.ipv6_nat }}
@@ -114,8 +203,10 @@ jobs:
 
   release:
     runs-on: ubuntu-latest
-    if: inputs.release_type != 'Actions'
+    # Run when every build either succeeded or was not selected for this flavor.
+    if: ${{ !cancelled() && !failure() && inputs.release_type != 'Actions' }}
     needs:
+      - resolve-roots
       - build-samsung
 
     env:
@@ -167,9 +258,14 @@ jobs:
          echo "SUSFS_515=$(git ls-remote https://gitlab.com/simonpunk/susfs4ksu.git refs/heads/gki-android13-5.15 | cut -f1)" >> $GITHUB_ENV
          echo "SUSFS_61=$(git ls-remote https://gitlab.com/simonpunk/susfs4ksu.git refs/heads/gki-android14-6.1 | cut -f1)" >> $GITHUB_ENV
          echo "SUSFS_66=$(git ls-remote https://gitlab.com/simonpunk/susfs4ksu.git refs/heads/gki-android15-6.6 | cut -f1)" >> $GITHUB_ENV
-         echo "KSUN_HASH=$(git ls-remote https://github.com/pershoot/KernelSU-Next.git refs/heads/dev | cut -f1)" >> $GITHUB_ENV
+         # Match the branch root-setup builds: dev-susfs when SUSFS is on, dev otherwise.
+         if [ "${{ inputs.susfs }}" = "true" ]; then KSUN_BRANCH="dev-susfs"; else KSUN_BRANCH="dev"; fi
+         echo "KSUN_HASH=$(git ls-remote https://github.com/pershoot/KernelSU-Next.git refs/heads/$KSUN_BRANCH | cut -f1)" >> $GITHUB_ENV
+         echo "KSU_HASH=${{ needs.resolve-roots.outputs.ksu_commit }}" >> $GITHUB_ENV
+         echo "BAKASU_HASH=${{ needs.resolve-roots.outputs.bakasu_commit }}" >> $GITHUB_ENV
          echo "BBG_HASH=$(git ls-remote https://github.com/vc-teahouse/Baseband-guard.git refs/heads/main | cut -f1)" >> $GITHUB_ENV
          echo "NM_HASH=$(git ls-remote https://github.com/maxsteeel/nomount.git refs/heads/master | cut -f1)" >> $GITHUB_ENV
+         echo "USB_HASH=$(git ls-remote https://github.com/ravindu644/USB-Arsenal.git refs/heads/master | cut -f1)" >> $GITHUB_ENV
 
       - name: Set release body
         run: |
@@ -183,10 +279,13 @@ jobs:
           Features:
           EOF
 
-          if [ "${{ inputs.ksun }}" = "true" ]; then
+          if [ "${{ inputs.root_flavor }}" != "none" ]; then
           cat <<'EOF' >> release_body.md
+          -> Root implementations: KernelSU-Next, KernelSU, BakaSU (selected: ${{ inputs.root_flavor }})
           -> KernelSU-Next v3.4.2 - https://github.com/KernelSU-Next/KernelSU-Next
-          NOTE: For kernel integration I am using pershoots fork of KernelSU-next. He has claimed that even though everything works fine, the dev has warned that this is not production ready!
+          -> KernelSU - https://github.com/tiann/KernelSU
+          -> BakaSU - https://github.com/Baka-SU/BakaSU
+          NOTE: For kernel integration of KernelSU-Next I am using pershoots fork of KernelSU-next. He has claimed that even though everything works fine, the dev has warned that this is not production ready!
           EOF
           fi
 
@@ -209,9 +308,9 @@ jobs:
           EOF
           fi
 
-          if [ "${{ inputs.zeromount }}" = "true" ]; then
+          if [ "${{ inputs.usb-arsenal }}" = "true" ]; then
           cat <<'EOF' >> release_body.md
-          -> Zeromount - https://github.com/Enginex0/zeromount
+          -> USB-Arsenal - https://github.com/ravindu644/USB-Arsenal
           EOF
           fi
 
@@ -272,10 +371,12 @@ jobs:
 
           Commit Hashes:
           EOF
-          if ${{ inputs.ksun }} == 'true' ]]; then
+          if [ "${{ inputs.root_flavor }}" != "none" ]; then
           cat <<'EOF' >> release_body.md
           
           KSUN: ${{ env.KSUN_HASH }}
+          KSU: ${{ env.KSU_HASH }}
+          BAKASU: ${{ env.BAKASU_HASH }}
           
           EOF
           fi
@@ -300,6 +401,13 @@ jobs:
           if ${{ inputs.nomount }} == 'true' ]]; then
           cat <<'EOF' >> release_body.md
           NoMount: ${{ env.NM_HASH }}
+          
+          EOF
+          fi
+
+          if ${{ inputs.usb-arsenal }} == 'true' ]]; then
+          cat <<'EOF' >> release_body.md
+          NoMount: ${{ env.USB_HASH }}
           
           EOF
           fi

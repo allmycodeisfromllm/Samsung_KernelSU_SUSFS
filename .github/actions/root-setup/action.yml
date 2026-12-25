@@ -1,0 +1,345 @@
+name: Setup pinned root implementation
+description: 'Clone exactly one supported root implementation and wire it into the kernel tree'
+inputs:
+  flavor:
+    description: 'kernelsu, next, or bakasu'
+    required: true
+  susfs:
+    description: 'is susfs enabled (for pershoot ksun fork and defconfigs)'
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Clone and integrate selected root
+      shell: bash
+      env:
+       GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+
+        #need commit branch as well because pershoot commit version count
+        #is dev, even though dev-susfs is used
+        flavor="${{ inputs.flavor }}"
+        expected_commit="$ROOT_COMMIT"
+        case "$flavor" in
+          kernelsu)
+            directory="KernelSU"
+            manager="KernelSU Manager"
+            repobranch="main"
+            commitbranch="main"
+            setup_url="https://raw.githubusercontent.com/tiann/KernelSU/main/kernel/setup.sh"
+            ;;
+          next)
+            directory="KernelSU-Next"
+            manager="KernelSU Next Manager"
+            if [[ ${{ inputs.susfs }} == 'true' ]]; then
+             repobranch="dev-susfs"
+             commitbranch="dev"
+            else
+             repobranch="dev"
+             commitbranch="dev"
+            fi
+            setup_url="https://raw.githubusercontent.com/pershoot/KernelSU-Next/dev-susfs/kernel/setup.sh"
+            ;;
+          bakasu)
+            directory="KernelSU"
+            manager="BakaSU Manager"
+            repobranch="main"
+            commitbranch="main"
+            setup_url="https://raw.githubusercontent.com/Baka-SU/BakaSU/main/kernel/setup.sh"
+            ;;
+          finasu)
+            directory="FinaSU"
+            manager="FinaSU Manager"
+            repobranch="master"
+            commitbranch="master"
+            setup_url="https://raw.githubusercontent.com/LyraVoid/FinaSU/refs/heads/master/kernel/setup.sh"
+            ;;  
+          *)
+            echo "Unsupported root flavor: $flavor" >&2
+            exit 2
+            ;;
+        esac
+
+        for candidate in KernelSU KernelSU-Next BakaSU FinaSU; do
+          if [ "$candidate" != "$directory" ] && [ -e "$COMMON/$candidate" ]; then
+            echo "Refusing mixed root implementations: found $candidate." >&2
+            exit 1
+          fi
+        done
+
+        drivers_dir="$COMMON/drivers"
+        if [ ! -d "$drivers_dir" ]; then
+          echo "Kernel drivers directory not found at $drivers_dir" >&2
+          exit 1
+        fi
+
+        if [ -e "$drivers_dir/kernelsu" ] || [ -L "$drivers_dir/kernelsu" ]; then
+          echo "Refusing to replace an existing kernelsu integration." >&2
+          exit 1
+        fi
+        if [ -e "$COMMON/$directory" ]; then
+          echo "Refusing to reuse an existing root checkout: $directory." >&2
+          exit 1
+        fi
+
+        cd "$COMMON"
+        curl -LSs "$setup_url" | bash -s "${ROOT_COMMIT:-$repobranch}"
+        actual_commit="$(git -C "$directory" rev-parse HEAD)"
+        if [ "$actual_commit" != "$expected_commit" ]; then
+          echo "Root commit mismatch: expected $expected_commit, got $actual_commit." >&2
+          exit 1
+        fi
+        
+        
+        if [ ! -f "$COMMON/$directory/kernel/Kconfig" ] || [ ! -f "$COMMON/$directory/kernel/Makefile" ]; then
+          echo "Selected root checkout does not contain a kernel integration." >&2
+          exit 1
+        fi
+        
+        # Read the version before the flavor guards below touch the tree, so
+        # the recorded version is not reported as -dirty.
+        root_version="$(git -C "$directory" describe --tags --always --dirty)"
+        # BakaSU + Bazel sandbox fix: bypass the .git submodule check (sandbox
+        # has no .git, and the checkout is detached).
+        if [ "$flavor" = "bakasu" ]; then
+          kbuild="$directory/kernel/Kbuild"
+          if grep -q "LOCAL_GIT_EXISTS" "$kbuild"; then
+            sed -i 's/^LOCAL_GIT_EXISTS.*/LOCAL_GIT_EXISTS := 1/' "$kbuild"
+            echo "Patched BakaSU Kbuild for Bazel sandbox (LOCAL_GIT_EXISTS=1)"
+          fi
+          # Older pins still carry REPO_NAME := ReSukiSU (the project's former
+          # name); it only feeds user-visible version strings, so relabel it.
+          if grep -q '^REPO_NAME := ReSukiSU' "$kbuild"; then
+            sed -i 's/^REPO_NAME := ReSukiSU/REPO_NAME := BakaSU/' "$kbuild"
+            echo "Relabelled REPO_NAME in BakaSU Kbuild"
+          fi
+          # BakaSU's susfs_compat.mk can end in an unconditional
+          # $(error "Please wait susfs update.") that fires on every
+          # CONFIG_KSU_SUSFS=y build. The compat probes above it are what
+          # matter; strip the hard stop when a pin carries it.
+          compat="$directory/kernel/tools/susfs_compat.mk"
+          if [ -f "$compat" ] && grep -q 'Please wait susfs update' "$compat"; then
+            sed -i '/susfs has NOT update with latest KernelSU source/,$d' "$compat"
+            echo "Stripped susfs_compat hard stop from $compat"
+          fi
+        fi
+        echo "ROOT_IMPLEMENTATION=$flavor" >> "$GITHUB_ENV"
+        echo "ROOT_MANAGER=$manager" >> "$GITHUB_ENV"
+        echo "ROOT_DIR=$COMMON/$directory" >> "$GITHUB_ENV"
+
+        cd "$directory"
+
+        # Explicitly fetch the branch tracking ref and all tags into the clone.
+        # --unshallow is required: the checkout above is depth-1, and
+        # rev-list --count on a shallow clone answers 1, baking a KSU_VERSION of
+        # 30001 (30701 for BakaSU) into the kernel.
+        git fetch origin "$commitbranch":refs/remotes/origin/"$commitbranch" --tags --unshallow 2>/dev/null || \
+        git fetch origin "$commitbranch":refs/remotes/origin/"$commitbranch" --tags 2>/dev/null || true
+
+        # Extract and export KSU version info.
+        # - pinned flavors: count the PINNED commit, so the version follows the
+        #   pin rather than whatever the branch tip has moved to.
+        # - pershoot dev-susfs: the code comes from the fork but the version has
+        #   to be counted on upstream dev (commitbranch), because the fork's
+        #   SUSFS commits on top otherwise inflate it past the number the
+        #   KernelSU-Next manager reports (3660 vs 3646 today).
+        version_ref="$actual_commit"
+        if [ "$commitbranch" != "$repobranch" ] && \
+           git rev-parse --verify -q "refs/remotes/origin/$commitbranch" >/dev/null; then
+          version_ref="refs/remotes/origin/$commitbranch"
+        fi
+        KSU_GIT_VERSION=$(git rev-list --count "$version_ref" 2>/dev/null || echo "0")
+        KSU_GIT_TAG=$(git describe --tags --abbrev=0 "$version_ref" 2>/dev/null || echo "v0.0.1")
+        KSU_SHORT=$(git rev-parse --short=8 "$actual_commit")
+        KSU_VERSION=$((30000 + KSU_GIT_VERSION))
+
+        cd kernel
+
+        # Dynamically target the right version and tag variable patterns
+        if [ "$flavor" = "bakasu" ]; then
+          # Add the 700 offset specifically required by BakaSU's version logic
+          KSU_VERSION=$((KSU_VERSION + 700))
+
+          # BakaSU targets KSU_VERSION and KSU_TAG_NAME explicitly
+          sed -i "s|^KSU_VERSION :=.*|KSU_VERSION := ${KSU_VERSION}|" Kbuild
+          sed -i "s|^KSU_TAG_NAME.*:=.*|KSU_TAG_NAME := ${KSU_GIT_TAG}|" Kbuild
+          # Bake the short SHA too (both the probe and the -dirty append
+          # match, so both become the literal and the suffix is gone), plus
+          # the branch the pin was taken from.
+          sed -i "s|^KSU_COMMIT_SHA  :=.*|KSU_COMMIT_SHA  := ${KSU_SHORT}|" Kbuild
+          sed -i "s|^KSU_BRANCH_NAME :=.*|KSU_BRANCH_NAME := ${commitbranch}|" Kbuild
+        
+        elif [ "$flavor" = "next" ]; then
+        
+          # KernelSU-Next uses the fallback pattern
+          sed -i "s/^KSU_VERSION_FALLBACK := 1$/KSU_VERSION_FALLBACK := ${KSU_VERSION}/" Kbuild
+          sed -i "s|^KSU_VERSION_TAG_FALLBACK := v0.0.1$|KSU_VERSION_TAG_FALLBACK := ${KSU_GIT_TAG}|" Kbuild
+        
+        elif [ "$flavor" = "kernelsu" ]; then
+        
+          # tiann KernelSU: replace the git-count query with the resolved
+          # count, mark it valid, and hardcode the evaluated version.
+          sed -i "s|^KSU_GIT_VERSION :=.*|KSU_GIT_VERSION := ${KSU_GIT_VERSION}|" Kbuild
+          sed -i "s|^KSU_GIT_VERSION_VALID :=.*|KSU_GIT_VERSION_VALID := 1|" Kbuild
+          sed -i "s|^\$(eval KSU_VERSION=\$(shell expr 30000 + \$(KSU_GIT_VERSION)))|\$(eval KSU_VERSION=${KSU_VERSION})|" Kbuild
+        
+        elif [ "$flavor" = "finasu" ]; then
+        
+          CLEAN_TAG="${KSU_GIT_TAG#v}"
+          KSU_VERSION_FULL="v${CLEAN_TAG}-${KSU_SHORT}@${commitbranch}"
+
+          sed -i \
+            -e "s|KSU_GIT_VERSION :=.*|KSU_GIT_VERSION := ${KSU_GIT_VERSION}|" \
+            -e "s|KSU_GIT_VERSION_VALID :=.*|KSU_GIT_VERSION_VALID := 1|" \
+            -e "s|\$(eval KSU_VERSION=\$(shell expr 30000 + \$(KSU_GIT_VERSION)))|\$(eval KSU_VERSION=${KSU_VERSION})|" \
+            -e "s|KSU_VERSION_TAG :=.*|KSU_VERSION_TAG := ${CLEAN_TAG}|" \
+            -e "s|KSU_VERSION_SHA :=.*|KSU_VERSION_SHA := ${KSU_SHORT}|" \
+            -e "s|KSU_VERSION_BRANCH :=.*|KSU_VERSION_BRANCH := ${commitbranch}|" \
+            -e "s|KSU_VERSION_FULL := v\$(if.*|KSU_VERSION_FULL := ${KSU_VERSION_FULL}|" \
+            -e "s|ccflags-y += -DKSU_VERSION=16|ccflags-y += -DKSU_VERSION=${KSU_VERSION}|" \
+            -e "s|KSU_VERSION_FULL := v0\.0\.0-00000000@unknown|KSU_VERSION_FULL := ${KSU_VERSION_FULL}|" \
+            Kbuild
+        
+            grep -n "KSU_VERSION" Kbuild
+
+        fi
+
+        echo "KSU_GIT_TAG=$KSU_GIT_TAG" >> "$GITHUB_ENV"
+        echo "KSU_VERSION=$KSU_VERSION" >> "$GITHUB_ENV"
+        
+    - name: Fix FinaSU manager signature
+      if: inputs.flavor == 'finasu'
+      shell: bash
+      env:
+          GH_TOKEN: ${{ github.token }}
+      run: |
+          set -euo pipefail
+          KERNEL_ROOT="$COMMON"
+          KB="$KERNEL_ROOT/drivers/kernelsu/Kbuild"
+          [ -f "$KB" ] || { echo "::error::$KB not found"; exit 1; }
+
+          api() { curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" "$1"; }
+          REL=$(api "https://api.github.com/repos/LyraVoid/FinaSU/releases/latest")
+
+          APK_URL=$(python3 -c '
+          import json, re, sys
+
+          data = json.load(sys.stdin)
+          assets = data.get("assets") or []
+          apks = [a.get("browser_download_url", "") for a in assets if isinstance(a, dict) and str(a.get("name", "")).endswith(".apk")]
+
+          def score(url):
+              name = url.rsplit("/", 1)[-1].lower()
+              is_arm64 = bool(re.search(r"arm64|aarch64", name))
+              has_other_arch = bool(re.search(r"armeabi|v7a|x86|riscv", name))
+              if not (is_arm64 or not has_other_arch):
+                  return None
+              is_release = 1 if "release" in name else 0
+              return (is_release, 1 if is_arm64 else 0)
+
+          ranked = []
+          for u in apks:
+              s = score(u)
+              if s is not None and u:
+                  ranked.append((s, u))
+
+          ranked.sort(key=lambda item: item[0], reverse=True)
+          print(ranked[0][1] if ranked else "")
+          ' <<< "$REL")
+
+          [ -n "$APK_URL" ] || { echo "::error::No arm64 FinaSU manager APK found in the latest release"; exit 1; }
+          echo "Reading manager signature from $APK_URL"
+          curl -fsSL -o "$RUNNER_TEMP/finasu-manager.apk" "$APK_URL"
+
+          cat > "$RUNNER_TEMP/apk_cert.py" << 'PYEOF'
+          import hashlib, struct, sys
+
+          def u32(b, o): return struct.unpack_from("<I", b, o)[0]
+          def u64(b, o): return struct.unpack_from("<Q", b, o)[0]
+
+          def signing_block(d):
+              i = d.rfind(b"PK\x05\x06")
+              if i < 0: raise SystemExit("no EOCD")
+              cd_off = u32(d, i + 16)
+              if d[cd_off - 16:cd_off] != b"APK Sig Block 42": raise SystemExit("no APK signing block (v1-only APK?)")
+              size = u64(d, cd_off - 24)
+              return d[cd_off - size - 8: cd_off - 24]
+
+          def pairs(blk):
+              o = 8
+              while o + 12 <= len(blk):
+                  n = u64(blk, o); pid = u32(blk, o + 8)
+                  yield pid, blk[o + 12: o + 8 + n]
+                  o += 8 + n
+
+          def lp(b, o):
+              n = u32(b, o); return b[o + 4:o + 4 + n], o + 4 + n
+
+          d = open(sys.argv[1], "rb").read()
+          certs = []
+          for pid, val in pairs(signing_block(d)):
+              if pid not in (0x7109871a, 0xf05368c0): continue
+              signers, _ = lp(val, 0); o = 0
+              while o < len(signers):
+                  signer, o = lp(signers, o)
+                  signed, _ = lp(signer, 0)
+                  _digests, p = lp(signed, 0)
+                  cert_seq, _ = lp(signed, p)
+                  c = 0
+                  while c < len(cert_seq):
+                      cert, c = lp(cert_seq, c)
+                      certs.append(cert)
+          if not certs: raise SystemExit("no certificates found")
+          cert = certs[0]
+          print(f"0x{len(cert):04x} {hashlib.sha256(cert).hexdigest()}")
+          PYEOF
+
+          read -r SIG_SIZE SIG_HASH < <(python3 "$RUNNER_TEMP/apk_cert.py" "$RUNNER_TEMP/finasu-manager.apk")
+          [[ "$SIG_SIZE" =~ ^0x[0-9a-fA-F]+$ ]] && [[ "$SIG_HASH" =~ ^[0-9a-fA-F]{64}$ ]] || { echo "::error::Invalid signature values: size='$SIG_SIZE' hash='$SIG_HASH'"; exit 1; }
+
+          sed -i -E "s/^(KSU_EXPECTED_SIZE := ).*/\1${SIG_SIZE}/" "$KB"
+          sed -i -E "s/^(KSU_EXPECTED_HASH := ).*/\1${SIG_HASH}/" "$KB"
+          echo "Manager signature: size=${SIG_SIZE} sha256=${SIG_HASH}"
+          grep -n -E "KSU_EXPECTED_SIZE :=|KSU_EXPECTED_HASH :=" "$KB" || true
+
+    - name: add ksu config to defconfig based on susfs on or off
+      shell: bash
+      run: |
+         FLAV="${{ inputs.flavor }}"
+         if [[ ${{ inputs.susfs }} == 'false' ]]; then
+          case "$FLAV" in
+         kernelsu)
+          "$COMMON/scripts/config" --file "$GKI_DEFCONFIG" --enable CONFIG_KSU ;;
+         next)
+         #IF KPROBES DON'T WORK NEED TO ADD MANUAL HOOKS
+          "$COMMON/scripts/config" --file "$GKI_DEFCONFIG" --enable CONFIG_KSU
+          "$COMMON/scripts/config" --file "$GKI_DEFCONFIG" --enable CONFIG_KPROBES
+          "$COMMON/scripts/config" --file "$GKI_DEFCONFIG" --enable CONFIG_KPROBE_EVENTS
+          "$COMMON/scripts/config" --file "$GKI_DEFCONFIG" --enable CONFIG_KSU_KPROBE_HOOKS ;;
+         bakasu)
+          #NEED TO ADD MANUAL HOOKS, BUILD BAKASU ONLY WITH SUSFS FOR NOW
+          "$COMMON/scripts/config" --file "$GKI_DEFCONFIG" --enable CONFIG_KSU
+          "$COMMON/scripts/config" --file "$GKI_DEFCONFIG" --disable CONFIG_KSU_SUSFS ;;
+         finasu)
+          "$COMMON/scripts/config" --file "$GKI_DEFCONFIG" --enable CONFIG_KSU
+          "$COMMON/scripts/config" --file "$GKI_DEFCONFIG" --enable CONFIG_KSU_HOOK_TRACEPOINT ;;
+         esac
+         else
+          case "$FLAV" in
+          kernelsu)
+          "$COMMON/scripts/config" --file "$GKI_DEFCONFIG" --enable CONFIG_KSU ;;
+         next)
+          "$COMMON/scripts/config" --file "$GKI_DEFCONFIG" --enable CONFIG_KSU ;;
+         bakasu)
+          #NEED TO ADD MANUAL HOOKS, BUILD BAKASU ONLY WITH SUSFS FOR NOW
+          "$COMMON/scripts/config" --file "$GKI_DEFCONFIG" --enable CONFIG_KSU;;
+         finasu)
+          "$COMMON/scripts/config" --file "$GKI_DEFCONFIG" --enable CONFIG_KSU
+          "$COMMON/scripts/config" --file "$GKI_DEFCONFIG" --enable CONFIG_KSU_HOOK_SUSFS_INLINE ;;
+         esac
+         fi
+         #WHEN SUSFS ENABLED, THE SUSFS ACTION ALREADY ADDS CONFIG_KSU_SUSFS=Y, DON'T NEED TO ADD IT HERE. THESE ARE ONLY THE KSU CONFIGS FOR ALL THE FLAVORS WITH AND WITHOUT SUSFS, AS FOR SOME FLAVORS THEY ARE DIFFERENT
+
+         #NOTE: WHEN SUSFS IS DISABLED, ADD MANUAL HOOKS. WILL ADD IN AT A LATER DATE. FOR NOW BUILD WITH SUSFS ONLY!

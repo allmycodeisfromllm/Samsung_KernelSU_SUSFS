@@ -18,15 +18,15 @@ runs:
      "$COMMON/scripts/config" --file "$GKI_DEFCONFIG" --enable CONFIG_KALLSYMS_ALL
      "$COMMON/scripts/config" --file "$GKI_DEFCONFIG" --enable CONFIG_KPM
      
-  - name: nuke securities for root access
+  - name: nuke samsung securities for root access
     shell: bash
     run: |
-     # 1. Determine which defconfig file needs to be patched based on the branch
+     # 1. Dynamically find all config files containing RKP, DEFEX, KNOX_NCM, etc.
      target_configs=()
-     
+
      if [[ $BRANCH == SM-S938B* || $BRANCH == SM-S931B* || $BRANCH == SM-S936N* ]]; then
          echo "Nothing to see here, moving on..."
-     elif [[ $BRANCH == SM-S926B* ]]; then
+     elif [[ $BRANCH == SM-S926B* $BRANCH == SM-S921B* ]]; then
          target_configs=("$COMMON/arch/arm64/configs/s5e9945-bazel_defconfig")
      elif [[ $BRANCH == SM-A556* ]]; then
          target_configs=("$COMMON/arch/arm64/configs/s5e8845-bazel_defconfig")
@@ -38,11 +38,16 @@ runs:
          sed -i 's/^CONFIG_FIVE_GKI_10=y/#CONFIG_FIVE_GKI_10 is not set/' "$CONFIG/exynos/soc-series/s-android15/arch/arm64/configs/base_kernel_user.fragment"
      elif [[ $BRANCH == SM-A055* || $BRANCH == SM-A146P* ]]; then
          target_configs=("$CONFIG/kernel/kernel_device_modules-6.6/arch/arm64/configs/mediatek-bazel_defconfig")
+     elif [[ $BRANCH == SM-X926* ]]; then
+         target_configs=("$CONFIG/kernel/kernel_device_modules-6.1/arch/arm64/configs/mediatek-bazel_defconfig")
      elif [[ $BRANCH == SM-A075* ]]; then
          target_configs=("$COMMON/arch/arm64/configs/a07_00_defconfig")
+     elif [[ $BRANCH == SM-A155* ]]; then
+         target_configs=("$COMMON/arch/arm64/configs/a15_00_defconfig")
      else
          target_configs=("$GKI_DEFCONFIG")
      fi
+
      
      # 2. Apply the nuke modifications exactly once if a target file was assigned
      for target_config in "${target_configs[@]}"; do
