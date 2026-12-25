@@ -24,5 +24,5 @@ runs:
         # Samsung merges gki_defconfig + the s5e8845 fragments at build time (see
         # projects/s5e8845/build.config.s5e8845_user); feature configs go into gki_defconfig
         # exactly as WildKernels do for the SM-A556 branches, the Samsung security options are
-        # switched off in s5e8845-bazel_defconfig by the upstream configs action.
+        # switched off in s5e8845-bazel_defconfig by our configs action.
         echo "GKI_DEFCONFIG=$COMMON/arch/arm64/configs/gki_defconfig" >> "$GITHUB_ENV"

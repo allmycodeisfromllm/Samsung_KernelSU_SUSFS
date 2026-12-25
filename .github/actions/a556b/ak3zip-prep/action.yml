@@ -44,13 +44,19 @@ runs:
         # Samsung's RKP/KDP/DEFEX/PROCA/FIVE must be off (the configs action switches them off),
         # and the feature options must have made it into the final config.
         "$COMMON/scripts/extract-ikconfig" "$KERNEL_IMAGE" > ikconfig.txt
-        grep -E '^(# )?CONFIG_(UH|RKP|KDP|KDP_NS|KDP_CRED|SECURITY_DEFEX|PROCA|FIVE|LTO_(NONE|CLANG_THIN|CLANG_FULL)|KSU|KSU_SUSFS|NOMOUNT|BBG|NTSYNC|TCP_CONG_BBR3|SYSVIPC|PID_NS|USER_NS|IPC_NS|MACVLAN|IP6_NF_NAT|DISABLE_LOCKSCREEN_USB_RESTRICTION|SCHED_BORE|SCHED_BORE_DEFAULT_ON|MODVERSIONS|MODULE_SIG|MODULE_SIG_PROTECT|LOCALVERSION)( |=)' ikconfig.txt || true
+        grep -E '^(# )?CONFIG_(UH|RKP|KDP|KDP_NS|KDP_CRED|SECURITY_DEFEX|PROCA|FIVE|LTO_(NONE|CLANG_THIN|CLANG_FULL)|KSU|KSU_SUSFS|NOMOUNT|BBG|NTSYNC|TCP_CONG_BBR3|SYSVIPC|PID_NS|USER_NS|IPC_NS|MACVLAN|IP6_NF_NAT|DISABLE_LOCKSCREEN_USB_RESTRICTION|HZ|SCHED_BORE|SCHED_BORE_DEFAULT_ON|MODVERSIONS|MODULE_SIG|MODULE_SIG_PROTECT|LOCALVERSION)( |=)' ikconfig.txt || true
         for bad in CONFIG_UH CONFIG_RKP CONFIG_KDP CONFIG_SECURITY_DEFEX CONFIG_PROCA CONFIG_FIVE; do
           if grep -q "^$bad=y" ikconfig.txt; then
             echo "::error::$bad is still enabled in the built Image"
             exit 1
           fi
         done
+        # The phone's stock modules are compiled for 250 timer ticks per second. They would load into
+        # a kernel with another number too, but every time they count in ticks would be wrong.
+        if ! grep -qx 'CONFIG_HZ=250' ikconfig.txt; then
+          echo "::error::the built Image has $(grep '^CONFIG_HZ=' ikconfig.txt || echo 'no CONFIG_HZ'), the stock modules need CONFIG_HZ=250"
+          exit 1
+        fi
         # BORE: whether it is on at boot decides if a first boot is a careful one, so it must have
         # reached the Image the way it was chosen (the bore step sets BORE_MODE).
         if [ -n "${BORE_MODE:-}" ]; then

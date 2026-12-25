@@ -12,9 +12,8 @@
 #   own           ours only
 #
 # The version number is the one Kbuild falls back to where it finds no git, as in Kleaf's sandbox.
-# Upstream's ksun action fills in a count of dev's tip, while ksud and the app count the commit that
-# HEAD branched off dev from. Those differ as soon as dev is ahead of dev-susfs, so the fallback gets
-# the second number: app and kernel built from one commit then report one version.
+# ksud and the app count the commits up to the one HEAD branched off dev from, not up to dev's tip,
+# so the fallback gets that number: app and kernel built from one commit then report one version.
 #
 # Prints KSU_VERSION, KSU_GIT_TAG, KSU_UAPI and KSU_MANAGER_LIST and appends them to $GITHUB_ENV.
 set -euo pipefail

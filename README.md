@@ -3,7 +3,7 @@
 This fork builds **one** device, the Galaxy A55 5G (SM-A556B, Exynos 1480 / s5e8845,
 android14-6.1), from the pristine Samsung source in
 [allmycodeisfromllm/A556B-source](https://github.com/allmycodeisfromllm/A556B-source) instead of a
-`WildKernels/Samsung_Kernels` branch. WildKernels' feature actions are used unchanged;
+`WildKernels/Samsung_Kernels` branch. Most features come from WildKernels' actions, unchanged;
 everything of ours lives in separate files so `git merge upstream/main` stays conflict-free:
 
 | path | purpose |
@@ -12,6 +12,7 @@ everything of ours lives in separate files so `git merge upstream/main` stays co
 | `.github/actions/a556b/source` | materialise the source tree, move `projects/` beside `kernel/`, add `WORKSPACE`, apply `patches/a556b`, pin `BUILD_NUMBER` to the source tag |
 | `.github/actions/a556b/toolchain` + `toolchain/manifest.tsv` | the AOSP Kleaf build system and prebuilts (clang-r487747c, build-tools, bazel, jdk11, sysroots) as pinned gitiles tarballs; on GitHub-hosted runners restored from the Actions cache, which the build jobs can only read and the `toolchain-cache` jobs fill |
 | `.github/actions/a556b/{build,ak3zip-prep,...}` | Bazel build of `//projects/s5e8845:s5e8845_user`, packaging with our AnyKernel3 ([allmycodeisfromllm/AK3-osm0sis](https://github.com/allmycodeisfromllm/AK3-osm0sis/tree/a556b), branch `a556b`, through its `pack.sh`), naming |
+| `.github/actions/a556b/{ksun,configs,optimization}` | our own versions of three WildKernels steps, since their rebuild of December 2026: `ksun` adds KernelSU-Next (theirs is gone), `configs` switches on what root modules need and Samsung's security layers off, `optimization` takes WildKernels' optimization patches but not the settings that now come with them, above all 100 timer ticks per second. The phone's stock modules are compiled for 250, so `ak3zip-prep` stops the build if the finished kernel has another number |
 | `patches/a556b/` | the small source edits WildKernels carry on their `SM-A556B-Oneui7` branch (include reorders the SUSFS patch needs) |
 | `.github/actions/a556b/bore` + `patches/a556b-bore/` | with `bore`: the BORE CPU scheduler (see below) |
 | `.github/actions/a556b/usb-modules` | with `usb_lockscreen`: `collect.sh` (also run by `scripts/build-locally.sh`) collects the five vendor_boot USB modules built with `CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION` and checks them with `ko_abi.py` against the stock modules (`stock-A556BXXSABYI1.json`: imports and exports with CRCs and namespaces, struct module size, depends/alias); `dlkm_swap.py` puts them into that firmware's vendor_boot image |
@@ -23,7 +24,7 @@ everything of ours lives in separate files so `git merge upstream/main` stays co
 | `.github/workflows/sync-wildkernels-patches.yml` | weekly: regenerate `patches/a556b` from jimsterino's A556B branch and open a PR when it changed |
 | `.github/runner/` | job-started gate for the shared self-hosted runner |
 
-Branches: `main` mirrors upstream, `a556b` is ours. Upstream's `main.yml` (the 63-device matrix)
+Branches: `main` mirrors upstream, `a556b` is ours. Upstream's `main.yml` (the matrix of all their devices)
 is disabled in this fork. Keep it disabled: its jobs set no `cache-mode`, so they could write the
 Kleaf toolchain entry in the Actions cache, which only the `toolchain-cache` jobs are meant to fill.
 A workflow that a sync merges in from upstream has the same access unless it sets `cache-mode`.

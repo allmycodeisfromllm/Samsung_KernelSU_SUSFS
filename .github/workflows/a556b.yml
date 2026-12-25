@@ -159,7 +159,7 @@ concurrency:
 
 env:
   # Kept identical to WildKernels' branch name: their feature actions key device-specific
-  # behaviour on BRANCH starting with SM-A556 (defconfig nuking, memcmp patch, build target).
+  # behaviour on BRANCH, such as the memcmp patch of optimization on SM-A556.
   BRANCH: SM-A556B-Oneui7
   KERNEL_VER: "6.1"
   ANDROID_VER: android14
@@ -286,10 +286,10 @@ jobs:
       - name: Path variables
         uses: ./.github/actions/a556b/env-variables
 
-      # ---- features, in WildKernels' order, using their actions unchanged ----
+      # ---- features, in WildKernels' order, with their actions unchanged or our own (a556b/) ----
       - name: Add KernelSU-Next
         if: inputs.ksun
-        uses: ./.github/actions/ksun
+        uses: ./.github/actions/a556b/ksun
         with:
           susfs: ${{ inputs.susfs }}
 
@@ -302,6 +302,8 @@ jobs:
       - name: Add SUSFS
         if: inputs.ksun && inputs.susfs
         uses: ./.github/actions/susfs-patches
+        with:
+          flavor: next   # with pershoot's SUSFS commits for KernelSU-Next
 
       - name: Add NoMount
         if: inputs.ksun && inputs.nomount
@@ -323,6 +325,7 @@ jobs:
         uses: ./.github/actions/a556b/extras
         with:
           macvlan: ${{ inputs.droidspace && inputs.macvlan }}
+          ipv6_nat: ${{ inputs.ipv6_nat }}
           usb_lockscreen: ${{ inputs.usb_lockscreen }}
 
       - name: Add ntsync
@@ -343,7 +346,7 @@ jobs:
 
       - name: Add optimization patches
         if: inputs.optimization
-        uses: ./.github/actions/optimization
+        uses: ./.github/actions/a556b/optimization
 
       # after the features above: Droidspaces and the optimization patches edit the same files
       - name: Add BORE scheduler
@@ -354,7 +357,7 @@ jobs:
 
       - name: Kernel configuration (root support, Samsung security off)
         if: inputs.ksun
-        uses: ./.github/actions/configs
+        uses: ./.github/actions/a556b/configs
 
       - name: Kernel name
         uses: ./.github/actions/a556b/kernel-name

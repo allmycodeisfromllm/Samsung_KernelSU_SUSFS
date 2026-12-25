@@ -91,7 +91,7 @@ concurrency:
   group: ${{ github.workflow }}-${{ inputs.runner }}
 
 env:
-  # Keep WildKernels' branch name: the configs action keys the defconfig nuke on SM-A556.
+  # The same name as in a556b.yml.
   BRANCH: SM-A556B-Oneui7
   KERNEL_VER: "6.1"
   ANDROID_VER: android14
@@ -208,7 +208,7 @@ jobs:
       # ---- no root/feature actions: this is the whole point ----
 
       - name: Kernel configuration (Samsung security off, KALLSYMS/overlayfs on)
-        uses: ./.github/actions/configs
+        uses: ./.github/actions/a556b/configs
 
       # printk moves to an 8 MiB ring early in boot, allocated from memblock together with its
       # record tables: 256k records x 136 bytes (Samsung's PRINTK_PROCESS adds 24), ~42 MiB in all.

@@ -1,8 +1,12 @@
 name: A556B extras
-description: small additions on top of the WildKernels feature set
+description: small changes to the WildKernels feature set
 inputs:
   macvlan:
-    description: enable CONFIG_MACVLAN (Droidspaces' docs recommend it for macvlan networking, WildKernels leave it out)
+    description: CONFIG_MACVLAN, which Droidspaces' docs recommend for macvlan networking
+    required: false
+    default: 'true'
+  ipv6_nat:
+    description: false takes out the IPv6 NAT that comes with WildKernels' Droidspaces action
     required: false
     default: 'true'
   usb_lockscreen:
@@ -22,6 +26,20 @@ runs:
         # include/linux/if_macvlan.h only switches inline helpers on CONFIG_MACVLAN, no exported
         # struct changes, so stock vendor modules keep loading.
         "$COMMON/scripts/config" --file "$GKI_DEFCONFIG" --enable CONFIG_MACVLAN
+
+    # WildKernels' Droidspaces action also switches on macvlan and IPv6 NAT since December 2026. Here
+    # they have inputs of their own, and the IPv6_NAT action adds a patch that goes with the NAT.
+    - name: no macvlan
+      if: inputs.macvlan != 'true'
+      shell: bash
+      run: |
+        "$COMMON/scripts/config" --file "$GKI_DEFCONFIG" --disable CONFIG_MACVLAN
+
+    - name: no IPv6 NAT
+      if: inputs.ipv6_nat != 'true'
+      shell: bash
+      run: |
+        "$COMMON/scripts/config" --file "$GKI_DEFCONFIG" --disable CONFIG_IP6_NF_NAT --disable CONFIG_IP6_NF_TARGET_MASQUERADE
 
     - name: USB on the lock screen
       if: inputs.usb_lockscreen == 'true'

@@ -1,0 +1,12 @@
+name: kernel configuration
+description: >
+  switch on what root modules need and switch off Samsung's own security layers. WildKernels' configs
+  action does the same for all their phones; this one is for the A55 alone and also covers DSMS, NGKSM,
+  NGKPAD and KZT
+
+runs:
+  using: composite
+  steps:
+    - name: options for root modules on, Samsung security off
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/apply.sh"

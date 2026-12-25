@@ -1,0 +1,19 @@
+name: add KernelSU-Next
+description: >
+  put KernelSU-Next into the kernel tree and switch it on. WildKernels had an action for this until
+  December 2026; the one that replaced it (root-setup) serves several root solutions and wants a
+  pinned commit, so the A55 has its own
+
+inputs:
+  susfs:
+    description: true takes pershoot's KernelSU-Next with the SUSFS hooks (dev-susfs), false the official one (dev)
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: download and enable KernelSU-Next
+      shell: bash
+      env:
+        SUSFS: ${{ inputs.susfs }}
+      run: bash "$GITHUB_ACTION_PATH/add.sh" "$SUSFS"
