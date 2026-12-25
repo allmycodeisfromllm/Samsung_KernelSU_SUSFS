@@ -295,11 +295,13 @@ for f in bazel-bin/projects/s5e8845/s5e8845_user/Image bazel-bin/projects/s5e884
 echo "Image: $KERNEL_IMAGE ($(stat -L -c %s "$KERNEL_IMAGE") bytes)"
 cp -L "$KERNEL_IMAGE" "$ANYKERNEL3/Image"
 "$COMMON/scripts/extract-ikconfig" "$ANYKERNEL3/Image" > "$WS/ikconfig.txt"
-# settings that neither a default build nor these options explain: the zip gets a name that says so
+# settings that neither a default build nor these options explain, or stock modules that the kernel would
+# refuse: the zip gets a name that says so
 CHANGED=""
 python3 -I "$BUILDER/.github/actions/a556b/ak3zip-prep/settings.py" check "$WS/ikconfig.txt" "ksun=$KSUN" "susfs=$SUSFS" \
   "nomount=$NOMOUNT" "bbg=$BBG" "droidspace=$DROIDSPACE" "macvlan=$MACVLAN" "ntsync=$NTSYNC" "bbrv3=$BBRV3" \
   "ipv6_nat=$IPV6_NAT" "ttl=$TTL" "usb_lockscreen=$USB_LOCKSCREEN" "lto=$LTO" || CHANGED=-SETTINGS-CHANGED
+python3 -I "$BUILDER/.github/actions/a556b/ak3zip-prep/modules.py" check "$ANYKERNEL3/Image" || CHANGED=$CHANGED-MODULES-REFUSED
 grep -E '^(# )?CONFIG_(UH|RKP|KDP|SECURITY_DEFEX|PROCA|FIVE|LTO_(NONE|CLANG_THIN|CLANG_FULL)|KSU|KSU_SUSFS|NOMOUNT|BBG|NTSYNC|TCP_CONG_BBR3|SYSVIPC|PID_NS|USER_NS|MACVLAN|HZ|MODVERSIONS|MODULE_SIG_PROTECT)( |=)' "$WS/ikconfig.txt" || true
 for bad in CONFIG_UH CONFIG_RKP CONFIG_KDP CONFIG_SECURITY_DEFEX CONFIG_PROCA CONFIG_FIVE; do
   grep -q "^$bad=y" "$WS/ikconfig.txt" && { echo "$bad still enabled"; exit 1; }
@@ -349,4 +351,4 @@ if [ "$USB_LOCKSCREEN" = true ]; then
 fi
 step "done: $OUT/$NAME-AnyKernel3.zip"
 ls -la "$OUT"
-[ -z "$CHANGED" ] || { echo "this kernel has settings nobody chose, see the list above"; exit 1; }
+[ -z "$CHANGED" ] || { echo "this kernel is not as expected ($CHANGED), see the lists above"; exit 1; }

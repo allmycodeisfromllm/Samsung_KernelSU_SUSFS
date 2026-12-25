@@ -1,7 +1,8 @@
 name: prepare ak3
 description: >
-  copy the built Image into the AnyKernel3 folder, compare its settings with a default build's,
-  sanity-check its embedded config and pack the flashable zip with the AnyKernel3's own pack.sh
+  copy the built Image into the AnyKernel3 folder, compare its settings with a default build's, check
+  that the phone's stock modules fit it, sanity-check its embedded config and pack the flashable zip
+  with the AnyKernel3's own pack.sh
 
 inputs:
   options:
@@ -21,6 +22,9 @@ outputs:
   settings:
     description: PASS, or FAIL if the options do not explain every setting that differs from a default build
     value: ${{ steps.settings.outputs.result }}
+  modules:
+    description: PASS, or FAIL if the kernel would refuse one of the phone's stock modules
+    value: ${{ steps.modules.outputs.result }}
 
 runs:
   using: composite
@@ -50,9 +54,11 @@ runs:
         "$COMMON/scripts/extract-ikconfig" "$KERNEL_IMAGE" > "$GITHUB_WORKSPACE/ikconfig.txt"
 
     # The features come from other people's repositories, always in their newest version, and any of
-    # them can start to change something else in the kernel. If one does, the zip is still packed, under
-    # a name that says so, and a556b.yml stops after the uploads. What the next step finds is worse: it
-    # stops at once, without a zip, but by then the whole list is in the summary.
+    # them can start to change something else in the kernel: a setting (the next step), or a structure
+    # that the stock modules on the phone were compiled for (the one after it). If one does, the zip is
+    # still packed, under a name that says so, and the workflow stops after the uploads. What the check
+    # of the embedded config finds is worse: it stops at once, without a zip, but by then both lists are
+    # in the summary.
     - name: compare the settings with a default build's
       id: settings
       if: inputs.options != ''
@@ -65,6 +71,16 @@ runs:
         python3 -I "$GITHUB_ACTION_PATH/settings.py" check ikconfig.txt $OPTIONS | tee -a "$GITHUB_STEP_SUMMARY" || result=FAIL
         echo "result=$result" >> "$GITHUB_OUTPUT"
         if [ "$result" = FAIL ]; then echo "FILE_NAME=$FILE_NAME-SETTINGS-CHANGED" >> "$GITHUB_ENV"; fi
+
+    - name: check that the stock modules fit
+      id: modules
+      shell: bash
+      run: |
+        set -euo pipefail
+        result=PASS
+        python3 -I "$GITHUB_ACTION_PATH/modules.py" check "$ANYKERNEL3/Image" | tee -a "$GITHUB_STEP_SUMMARY" || result=FAIL
+        echo "result=$result" >> "$GITHUB_OUTPUT"
+        if [ "$result" = FAIL ]; then echo "FILE_NAME=$FILE_NAME-MODULES-REFUSED" >> "$GITHUB_ENV"; fi
 
     - name: check the embedded config
       shell: bash

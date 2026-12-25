@@ -38,7 +38,8 @@ name: Build A556B kernel
 #
 # A finished kernel is compared with the stored settings of a default build. A difference that the
 # options of the run do not explain puts -SETTINGS-CHANGED into every name and makes the run fail
-# (README, "Kernel settings").
+# (README, "Kernel settings"). A kernel that would refuse one of the phone's stock modules does the
+# same with -MODULES-REFUSED (README, "Stock modules").
 #
 # On GitHub-hosted runners the Kleaf toolchain (1.7 GB compressed) comes from the
 # repository's Actions cache instead of a 7-minute googlesource download. The build job
@@ -455,6 +456,12 @@ jobs:
         if: steps.ak3.outputs.settings != 'PASS'
         run: |
           echo "::error::this kernel has other settings than a default build with these options (list in the run summary), so everything is uploaded as -SETTINGS-CHANGED"
+          exit 1
+
+      - name: Stop on refused stock modules
+        if: steps.ak3.outputs.modules != 'PASS'
+        run: |
+          echo "::error::this kernel would refuse some of the phone's stock modules (list in the run summary), so everything is uploaded as -MODULES-REFUSED"
           exit 1
 
       - name: Collect patch rejects

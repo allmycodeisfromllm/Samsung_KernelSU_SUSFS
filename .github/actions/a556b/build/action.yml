@@ -13,6 +13,17 @@ runs:
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/rejects.sh"
 
+    # WildKernels' abi-export step is meant to delete this list, but nothing there checks that it did. A
+    # kernel built with the list refuses the stock modules that export one of its symbols, such as
+    # Bluetooth's and Wi-Fi's, and ak3zip-prep cannot see that in the finished kernel.
+    - name: stop if the list of protected exports is still there
+      shell: bash
+      run: |
+        if compgen -G "$COMMON/android/abi_gki_protected_exports_*"; then
+          echo "::error::the list of protected exports is still in the kernel tree: with it, stock modules such as Bluetooth and Wi-Fi do not load"
+          exit 1
+        fi
+
     - name: bazel build //projects/s5e8845:s5e8845_user
       shell: bash
       run: |

@@ -14,6 +14,7 @@ everything of ours lives in separate files so `git merge upstream/main` stays co
 | `.github/actions/a556b/{build,ak3zip-prep,...}` | Bazel build of `//projects/s5e8845:s5e8845_user`, packaging with our AnyKernel3 ([allmycodeisfromllm/AK3-osm0sis](https://github.com/allmycodeisfromllm/AK3-osm0sis/tree/a556b), branch `a556b`, through its `pack.sh`), naming |
 | `.github/actions/a556b/{ksun,configs,optimization}` | our own versions of three WildKernels steps, since their rebuild of December 2026: `ksun` adds KernelSU-Next (theirs is gone), `configs` switches on what root modules need and Samsung's security layers off, `optimization` takes WildKernels' optimization patches but not the settings that now come with them, above all 100 timer ticks per second. The phone's stock modules are compiled for 250, so `ak3zip-prep` stops the build if the finished kernel has another number |
 | `.github/actions/a556b/ak3zip-prep/{settings.py,default.config}` | compares the settings of every finished kernel with those of a default build (see below) |
+| `.github/actions/a556b/ak3zip-prep/{modules.py,stock-modules.txt}` | checks that every finished kernel accepts the stock modules on the phone (see below) |
 | `.github/actions/a556b/susfs-check` | stops the build if WildKernels' SUSFS step has left out one of pershoot's commits for KernelSU-Next or a part of the patch. Before the compiler starts, `build` looks for rejected parts of any other patch |
 | `patches/a556b/` | the small source edits WildKernels carry on their `SM-A556B-Oneui7` branch (include reorders the SUSFS patch needs) |
 | `.github/actions/a556b/bore` + `patches/a556b-bore/` | with `bore`: the BORE CPU scheduler (see below) |
@@ -80,6 +81,28 @@ or another kernel source. One that is not wanted has to be undone in a step of o
 make the whole list anew from the `ikconfig.txt` of a run with the default options (artifact `*-Image`):
 
     python3 -I .github/actions/a556b/ak3zip-prep/settings.py store ikconfig.txt "run <number> of <date>, source <tag>"
+
+### Stock modules
+
+The zip replaces only the kernel, so the phone keeps its 324 stock modules. Each of them carries a checksum
+of every kernel function and variable it uses, made from all the types behind it, and the kernel refuses a
+module if one of them differs. A patch that changes a structure inside the kernel can change thousands of
+these checksums, and no setting shows it: with WildKernels' own BORE patch the kernel refuses all 324
+modules. A phone with such a kernel does not start properly.
+
+So every finished kernel is compared with `stock-modules.txt`, the list of what the modules of firmware
+A556BXXSABYI1 need. If the kernel would refuse one of them, the run summary says which ones and why, the run
+fails and nothing is released, but its files are there for a look, as `*-MODULES-REFUSED`. One reason for a
+refusal does not show in a finished kernel, the list of protected exports in the kernel source, so `build`
+makes sure that it is gone before the compiler starts.
+
+Then find out where the change comes from, as above. It has to be undone, or moved into the slots that
+Android keeps free in many structures, as `patches/a556b-bore/0001` does it. Do not change
+`stock-modules.txt` to make the check pass: it describes the modules on the phone, not the kernel. It needs a
+new version only for other firmware. For that, put all of its `.ko` files into one folder, those of
+`vendor_dlkm`, of `system_dlkm` and of the dlkm ramdisk in `vendor_boot`:
+
+    python3 -I .github/actions/a556b/ak3zip-prep/modules.py store <folder> "firmware <name>"
 
 ### BORE scheduler (proof of concept)
 

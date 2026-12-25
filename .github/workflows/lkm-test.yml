@@ -292,6 +292,13 @@ jobs:
           name: ${{ env.FILE_NAME }}-kernel-dev
           path: ./lkm-out/**
 
+      # as in a556b.yml
+      - name: Stop on refused stock modules
+        if: steps.ak3.outputs.modules != 'PASS'
+        run: |
+          echo "::error::this kernel would refuse some of the phone's stock modules (list in the run summary), so everything is uploaded as -MODULES-REFUSED"
+          exit 1
+
       # ---- best-effort: a tiny module matched to this kernel, to prove loading end to end ----
       - name: Build LKM smoke-test module (best-effort, Kleaf ddk_module)
         id: lkmtest
