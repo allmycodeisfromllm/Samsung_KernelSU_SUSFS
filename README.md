@@ -13,7 +13,7 @@ everything of ours lives in separate files so `git merge upstream/main` stays co
 | `.github/actions/a556b/toolchain` + `toolchain/manifest.tsv` | the AOSP Kleaf build system and prebuilts (clang-r487747c, build-tools, bazel, jdk11, sysroots) as pinned gitiles tarballs; on GitHub-hosted runners restored from the Actions cache, which the build jobs can only read and the `toolchain-cache` jobs fill |
 | `.github/actions/a556b/{build,ak3zip-prep,...}` | Bazel build of `//projects/s5e8845:s5e8845_user`, packaging with our AnyKernel3 ([allmycodeisfromllm/AK3-osm0sis](https://github.com/allmycodeisfromllm/AK3-osm0sis/tree/a556b), branch `a556b`, through its `pack.sh`), naming |
 | `patches/a556b/` | the small source edits WildKernels carry on their `SM-A556B-Oneui7` branch (include reorders the SUSFS patch needs) |
-| `.github/actions/a556b/bore` + `patches/a556b-bore/` | with `bore`: the BORE CPU scheduler, only on the branch `a556b-bore` (see below) |
+| `.github/actions/a556b/bore` + `patches/a556b-bore/` | with `bore`: the BORE CPU scheduler (see below) |
 | `.github/actions/a556b/usb-modules` | with `usb_lockscreen`: `collect.sh` (also run by `scripts/build-locally.sh`) collects the five vendor_boot USB modules built with `CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION` and checks them with `ko_abi.py` against the stock modules (`stock-A556BXXSABYI1.json`: imports and exports with CRCs and namespaces, struct module size, depends/alias); `dlkm_swap.py` puts them into that firmware's vendor_boot image |
 | `.github/workflows/ksun-manager.yml` | our own KernelSU-Next manager app, built from the same KernelSU-Next commit as a kernel and signed with our key; the release `ksun-manager` holds the newest one for the app's update check (see below) |
 | `.github/actions/a556b/ksun-managers` | `trust.sh` writes the manager certificates the kernel obeys into KernelSU-Next's Kbuild (`managers` in `a556b.yml`), ours from `own-certificate.txt`; `apk_cert.py` prints the certificate the kernel sees in an APK |
@@ -59,10 +59,11 @@ change.
 
 ### BORE scheduler (proof of concept)
 
-`bore` in `a556b.yml` (only on the branch `a556b-bore`) adds BORE 5.1.0, the last version for the
-scheduler of Linux 6.1. `patches/a556b-bore/0001` is jimsterino's version for Android kernels: its
-fields sit in the reserved slots of `struct sched_entity`, so the checksums of the exported symbols
-stay the same and the stock modules still match. `0002` fixes it for this kernel; its header lists what.
+`bore` in `a556b.yml` adds BORE 5.1.0, the last version for the scheduler of Linux 6.1. The default,
+`none`, builds the kernel without it. `patches/a556b-bore/0001` is jimsterino's version for Android
+kernels: its fields sit in the reserved slots of `struct sched_entity`, so the checksums of the
+exported symbols stay the same and the stock modules still match. `0002` fixes it for this kernel;
+its header lists what.
 
 `off-at-boot` builds BORE in but leaves it switched off, for a first boot. As root,
 `echo 1 > /proc/sys/kernel/sched_bore` switches it on until the next reboot, `0` switches it off
