@@ -119,10 +119,13 @@ again, and `/proc/<pid>/sched` shows a task's `bore.score`. `on-at-boot` starts 
 
 Tested on an SM-A556B with A556BXXSABYI1 on 25 December 2026, with an `off-at-boot` kernel from
 [this run](https://github.com/allmycodeisfromllm/Samsung_KernelSU_SUSFS/actions/runs/51422247617):
-all 324 stock modules load, and Android ran for almost 8 hours with BORE switched on, without a
-restart or a kernel error. On a CPU shared with four busy loops, 8 ms of work took 8 ms on average
-instead of 14, and 12 ms at worst instead of 40. That shows that BORE does its job, not that the
-phone feels faster. Not tested yet: standby and battery life, the phone was on a USB cable.
+all 324 stock modules load, and Android ran for 16 hours with BORE switched on, without a restart
+or a kernel error. In a short standby at the end, 17 minutes without the cable, the phone fell
+asleep 77 times and always woke up again. The only kernel warning (`__thaw_task` in
+`kernel/freezer.c`, after a sleep) also comes without BORE. On a CPU shared with four busy loops,
+8 ms of work took 8 ms on average instead of 14, and 12 ms at worst instead of 40. That shows that
+BORE does its job, not that the phone feels faster. Not tested yet: a whole night of standby, and
+battery life.
 
 ### Our own KernelSU-Next manager
 
