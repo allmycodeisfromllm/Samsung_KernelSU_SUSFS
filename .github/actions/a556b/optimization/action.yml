@@ -1,0 +1,24 @@
+name: add optimization patches
+description: >
+  WildKernels' optimization action without the settings it has also changed since December 2026: 100
+  timer ticks per second instead of 250, lazy RCU, autosleep, game controllers and more. The phone
+  keeps its stock modules, and those are compiled for 250 ticks
+
+runs:
+  using: composite
+  steps:
+    - name: remember the settings
+      shell: bash
+      run: cp "$GKI_DEFCONFIG" "$RUNNER_TEMP/gki_defconfig.before"
+
+    - name: apply WildKernels' patches
+      uses: ./.github/actions/optimization
+
+    - name: put the settings back
+      shell: bash
+      run: |
+        set -euo pipefail
+        before=$RUNNER_TEMP/gki_defconfig.before
+        echo "WildKernels' settings left out:"
+        diff "$before" "$GKI_DEFCONFIG" | sed -n 's/^> /  /p' || true
+        cp "$before" "$GKI_DEFCONFIG"

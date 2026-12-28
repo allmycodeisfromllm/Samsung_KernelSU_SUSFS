@@ -3,7 +3,7 @@
 This fork builds **one** device, the Galaxy A55 5G (SM-A556B, Exynos 1480 / s5e8845,
 android14-6.1), from the pristine Samsung source in
 [allmycodeisfromllm/A556B-source](https://github.com/allmycodeisfromllm/A556B-source) instead of a
-`WildKernels/Samsung_Kernels` branch. WildKernels' feature actions are used unchanged;
+`WildKernels/Samsung_Kernels` branch. Most features come from WildKernels' actions, unchanged;
 everything of ours lives in separate files so `git merge upstream/main` stays conflict-free:
 
 | path | purpose |
@@ -12,15 +12,22 @@ everything of ours lives in separate files so `git merge upstream/main` stays co
 | `.github/actions/a556b/source` | materialise the source tree, move `projects/` beside `kernel/`, add `WORKSPACE`, apply `patches/a556b`, pin `BUILD_NUMBER` to the source tag |
 | `.github/actions/a556b/toolchain` + `toolchain/manifest.tsv` | the AOSP Kleaf build system and prebuilts (clang-r487747c, build-tools, bazel, jdk11, sysroots) as pinned gitiles tarballs; on GitHub-hosted runners restored from the Actions cache, which the build jobs can only read and the `toolchain-cache` jobs fill |
 | `.github/actions/a556b/{build,ak3zip-prep,...}` | Bazel build of `//projects/s5e8845:s5e8845_user`, packaging with our AnyKernel3 ([allmycodeisfromllm/AK3-osm0sis](https://github.com/allmycodeisfromllm/AK3-osm0sis/tree/a556b), branch `a556b`, through its `pack.sh`), naming |
+| `.github/actions/a556b/{ksun,configs,optimization}` | our own versions of three WildKernels steps, since their rebuild of December 2026: `ksun` adds KernelSU-Next (theirs is gone), `configs` switches on what root modules need and Samsung's security layers off, `optimization` takes WildKernels' optimization patches but not the settings that now come with them, above all 100 timer ticks per second. The phone's stock modules are compiled for 250, so `ak3zip-prep` stops the build if the finished kernel has another number |
+| `.github/actions/a556b/ak3zip-prep/{settings.py,default.config}` | compares the settings of every finished kernel with those of a default build (see below) |
+| `.github/actions/a556b/ak3zip-prep/{modules.py,stock-modules.txt}` | checks that every finished kernel accepts the stock modules on the phone (see below) |
+| `.github/actions/a556b/susfs-check` | stops the build if WildKernels' SUSFS step has left out one of pershoot's commits for KernelSU-Next or a part of the patch. Before the compiler starts, `build` looks for rejected parts of any other patch |
 | `patches/a556b/` | the small source edits WildKernels carry on their `SM-A556B-Oneui7` branch (include reorders the SUSFS patch needs) |
+| `.github/actions/a556b/bore` + `patches/a556b-bore/` | with `bore`: the BORE CPU scheduler (see below) |
 | `.github/actions/a556b/usb-modules` | with `usb_lockscreen`: `collect.sh` (also run by `scripts/build-locally.sh`) collects the five vendor_boot USB modules built with `CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION` and checks them with `ko_abi.py` against the stock modules (`stock-A556BXXSABYI1.json`: imports and exports with CRCs and namespaces, struct module size, depends/alias); `dlkm_swap.py` puts them into that firmware's vendor_boot image |
+| `.github/workflows/ksun-manager.yml` | our own KernelSU-Next manager app, built from the same KernelSU-Next commit as a kernel and signed with our key; the release `ksun-manager` holds the newest one for the app's update check (see below) |
+| `.github/actions/a556b/ksun-managers` | `trust.sh` writes the manager certificates the kernel obeys into KernelSU-Next's Kbuild (`managers` in `a556b.yml`), ours from `own-certificate.txt`; `apk_cert.py` prints the certificate the kernel sees in an APK |
 | `scripts/build-locally.sh` | the same sequence without Actions, for a shell in the container |
 | `.github/workflows/lkm-test.yml` + `lkm-test/` | the KSU-less LKM-test kernel for the KernelSU-Next LKM experiment (8 MB kernel log via `log_buf_len=8M`, so a failed module load can be read back), plus (best-effort) `lkmtest.ko`, KernelSU-Next's `kernelsu.ko` built from source against that kernel (`ksun_ref`), and upstream's `check_symbol` run for it and the official prebuilt module (`ksun_ci_run`) against the kernel's `vmlinux` |
 | `.github/workflows/sync-upstream.yml` | daily: fast-forward `main` from WildKernels and merge it into `a556b` (needs the `FORK_SYNC_TOKEN` secret) |
 | `.github/workflows/sync-wildkernels-patches.yml` | weekly: regenerate `patches/a556b` from jimsterino's A556B branch and open a PR when it changed |
 | `.github/runner/` | job-started gate for the shared self-hosted runner |
 
-Branches: `main` mirrors upstream, `a556b` is ours. Upstream's `main.yml` (the 63-device matrix)
+Branches: `main` mirrors upstream, `a556b` is ours. Upstream's `main.yml` (the matrix of all their devices)
 is disabled in this fork. Keep it disabled: its jobs set no `cache-mode`, so they could write the
 Kleaf toolchain entry in the Actions cache, which only the `toolchain-cache` jobs are meant to fill.
 A workflow that a sync merges in from upstream has the same access unless it sets `cache-mode`.
@@ -33,7 +40,8 @@ codename `a55x` and slot `_a` (or no slot at all, since `boot_a` is the only tar
 model reports `a55x`, so the zip cannot tell an SM-A556B from other A55 models. `vbmeta`,
 `init_boot`, `vendor_boot`, `vendor_dlkm` and `dtbo` stay stock. Droidspaces works without
 PID/CPU limits (those options would change the stock-module ABI), and SUSFS'
-"hide sus mounts for all processes" must stay off for containers to boot.
+"hide sus mounts for all processes" must stay off for containers to boot. With `ksun=false` the kernel
+has no root, SUSFS or NoMount, but Samsung's security layers are off in it all the same.
 
 `usb_lockscreen` turns off One UI 7's lock-screen USB restriction. Samsung only implements it in five
 modules the phone loads from vendor_boot (`usb_notify_layer`, `usb_notifier`, `usb_typec_manager`,
@@ -53,6 +61,128 @@ image's own and refuses if they are not drop-in replacements; nothing else in th
 `--scan <folder>` adds modules that may import from them, such as vendor_dlkm's. A module that fails
 to load in vendor_boot's first stage stops the boot, so keep a copy of the vendor_boot image you
 change.
+
+### Kernel settings
+
+Most features come from other repositories, always in their newest version, and any of them can start to
+change more than before. In December 2026 WildKernels' optimization step did: 100 timer ticks per second
+instead of 250, autosleep and more, and nothing in the build said so. The phone keeps its stock modules,
+and those are compiled for the old settings.
+
+So every setting of a finished kernel is compared with `default.config`, the settings of a build with the
+default options, and the run summary lists what differs. What the options of the run change is expected
+(`EFFECTS` in `settings.py`). A new option of KernelSU-Next, NoMount or Baseband-guard is only mentioned.
+After any other difference the run fails and nothing is released, but its files are there for a look, as
+`*-SETTINGS-CHANGED`. There is no zip if the timer is wrong or one of Samsung's security layers is on.
+
+Then find out where the change comes from: a merge from WildKernels, a new version of one of the projects,
+or another kernel source. One that is not wanted has to be undone in a step of ours, as
+`a556b/optimization` does it. One that is wanted goes into `default.config`: change its line by hand, or
+make the whole list anew from the `ikconfig.txt` of a run with the default options (artifact `*-Image`):
+
+    python3 -I .github/actions/a556b/ak3zip-prep/settings.py store ikconfig.txt "run <number> of <date>, source <tag>"
+
+### Stock modules
+
+The zip replaces only the kernel, so the phone keeps its 324 stock modules. Each of them carries a checksum
+of every kernel function and variable it uses, made from all the types behind it, and the kernel refuses a
+module if one of them differs. A patch that changes a structure inside the kernel can change thousands of
+these checksums, and no setting shows it: with WildKernels' own BORE patch the kernel refuses all 324
+modules. A phone with such a kernel does not start properly.
+
+So every finished kernel is compared with `stock-modules.txt`, the list of what the modules of firmware
+A556BXXSABYI1 need. If the kernel would refuse one of them, the run summary says which ones and why, the run
+fails and nothing is released, but its files are there for a look, as `*-MODULES-REFUSED`. One reason for a
+refusal does not show in a finished kernel, the list of protected exports in the kernel source, so `build`
+makes sure that it is gone before the compiler starts.
+
+Then find out where the change comes from, as above. It has to be undone, or moved into the slots that
+Android keeps free in many structures, as `patches/a556b-bore/0001` does it. Do not change
+`stock-modules.txt` to make the check pass: it describes the modules on the phone, not the kernel. It needs a
+new version only for other firmware. For that, put all of its `.ko` files into one folder, those of
+`vendor_dlkm`, of `system_dlkm` and of the dlkm ramdisk in `vendor_boot`:
+
+    python3 -I .github/actions/a556b/ak3zip-prep/modules.py store <folder> "firmware <name>"
+
+### BORE scheduler (proof of concept)
+
+`bore` in `a556b.yml` adds BORE 5.1.0, the last version for the scheduler of Linux 6.1. The default,
+`none`, builds the kernel without it. `patches/a556b-bore/0001` is jimsterino's version for Android
+kernels: its fields sit in the reserved slots of `struct sched_entity`, so the checksums of the
+exported symbols stay the same and the stock modules still match. `0002` fixes it for this kernel;
+its header lists what.
+
+`off-at-boot` builds BORE in but leaves it switched off, for a first boot. As root,
+`echo 1 > /proc/sys/kernel/sched_bore` switches it on until the next reboot, `0` switches it off
+again, and `/proc/<pid>/sched` shows a task's `bore.score`. `on-at-boot` starts with it on.
+`scripts/build-locally.sh` does not have this option.
+
+Tested on an SM-A556B with A556BXXSABYI1 on 25 and 26 December 2026, with an `off-at-boot` kernel
+from [this run](https://github.com/allmycodeisfromllm/Samsung_KernelSU_SUSFS/actions/runs/51422247617):
+all 324 stock modules load, and Android ran for 40 hours with BORE switched on, without a restart.
+The kernel logs, which cover about 25 of these hours, show no kernel error. The only kernel warning
+(`__thaw_task` in `kernel/freezer.c`, after a sleep) also comes without BORE. On a CPU shared with
+four busy loops, 8 ms of work took 8 ms on average instead of 14, and 12 ms at worst instead of 40.
+That shows that BORE does its job, not that the phone feels faster.
+
+Standby is about the same as without BORE: in almost 8 hours off the cable the phone was asleep 93%
+of the time, and in deep sleep one percent of the battery lasted 83 minutes on average. With the same
+kernel without BORE it was 92% and 81 minutes, over 20 hours on another day. One day with each kernel
+does not show small differences. Not tested: battery life while the phone is in use, and the mobile
+network.
+
+### Our own KernelSU-Next manager
+
+A KernelSU-Next manager refuses a kernel whose UAPI version is older than its own ("kernel update
+required"), and a kernel only obeys a manager app whose certificate was built into it.
+`ksun-manager.yml` builds the app from the commit a kernel was built from and signs it with our own
+key. `managers` in `a556b.yml` sets whom the kernel obeys: the official apps (`official`), ours as
+well (`own+official`) or ours only (`own`, the default).
+
+For an update:
+
+1. Run `a556b.yml`. Its summary shows KernelSU-Next's commit, version and UAPI, and the command for
+   the next step.
+2. Run `ksun-manager.yml` with that commit. When the `build` job is done, compare version and UAPI
+   with the kernel's and approve the `sign` job. The signed APK is on the run page and, unless you
+   turn `publish` off, replaces the one in the release `ksun-manager`.
+3. Install the kernel first, then the app, open it once and restart. If the UAPI version changed,
+   modules stay off until then: the app brings the matching `ksud`. Uninstall any other
+   KernelSU-Next manager, because the kernel stays with the first one it found.
+
+The app's update check (*Settings*, *Check for updates*) reads the release `ksun-manager` of this
+repository instead of KernelSU-Next's releases, so it offers only our own app, and only one with a
+higher version number. If that one has a new UAPI version, install the kernel first. The release is
+public like the repository; the APK holds nothing secret, since a kernel trusts our certificate, not
+the file. Kernel releases from `a556b.yml` are separate and stay the repository's latest release.
+
+The key is made once, on your own computer. The kernel takes a certificate of at most 1024 bytes, so
+it has to be RSA-2048 (about 700 bytes), not RSA-4096, with a short name:
+
+    keytool -genkeypair -storetype PKCS12 -keystore ~/ksun-manager.p12 -alias manager -keyalg RSA -keysize 2048 -sigalg SHA256withRSA -validity 10000 -dname "CN=app"
+
+Its certificate is public. Export it and put the line that the second command prints into
+`.github/actions/a556b/ksun-managers/own-certificate.txt`:
+
+    keytool -exportcert -keystore ~/ksun-manager.p12 -alias manager -file ~/ksun-manager.der
+    printf '0x%x:%s\n' $(stat -c %s ~/ksun-manager.der) $(sha256sum ~/ksun-manager.der | cut -d' ' -f1)
+
+The key goes into the GitHub environment `ksun-manager-signing`. Create that first, with yourself as
+the required reviewer and `a556b` as the only branch: GitHub would create a missing environment by
+itself, without any protection.
+
+    gh api -X PUT repos/allmycodeisfromllm/Samsung_KernelSU_SUSFS/environments/ksun-manager-signing -F "reviewers[][type]=User" -F "reviewers[][id]=$(gh api user --jq .id)" -F "deployment_branch_policy[protected_branches]=false" -F "deployment_branch_policy[custom_branch_policies]=true"
+    gh api repos/allmycodeisfromllm/Samsung_KernelSU_SUSFS/environments/ksun-manager-signing/deployment-branch-policies -f name=a556b
+    base64 -w0 ~/ksun-manager.p12 | gh secret set KSUN_MANAGER_KEYSTORE --env ksun-manager-signing -R allmycodeisfromllm/Samsung_KernelSU_SUSFS
+    gh secret set KSUN_MANAGER_KEYSTORE_PASSWORD --env ksun-manager-signing -R allmycodeisfromllm/Samsung_KernelSU_SUSFS
+
+The last command asks for the password without showing it. Keep `ksun-manager.p12` and its password
+in a safe place outside this repository: GitHub never shows a secret again, and without the key the
+app can only be replaced by one signed with a new key, on a kernel built for that new key.
+
+Approve a request for this environment only if you started *Build KernelSU-Next manager* yourself.
+The daily merge from WildKernels can bring in workflow files nobody here has read, and the approval
+is what keeps them away from the key.
 
 ---
 
@@ -81,11 +211,16 @@ Samsung kernels built on Samsung's open sources from [opensource.samsung.com/mai
 
 ## Features
 
-- **KernelSU / KernelSU-Next / ReSukiSU** — root implementations
-- **susfs4ksu** — root hiding (incl. Ptrace Leak Fix, Unicode Fix)
-- **NoMount / Mountify** — mount metamodules
-- **Baseband Guard** — partition protection
-- **Networking** — BBR, IPSet
+- **KernelSU / KernelSU-Next / BakaSU** — Three selectable root implementations.
+- **susfs4ksu** — Kernel level root hiding
+- **Ptrace** — Ptrace leak fix for kernels 5.15 and 5.10
+- **Unicode** — Unicode fix
+- **NoMount / Mountify** — Mount metamodules.
+- **Baseband Guard** — Partition protection.
+- **Networking** — BBRV3, IPSet.
+- **TMPFS** — xattr / POSIX ACLs.
+- **Performance** — Including NTSync.
+- **DroidSpaces** — Container runtime.
 - **TMPFS** — xattr / POSIX ACLs
 - **Performance** — incl. NTSync
 - **DroidSpaces** — container runtime

@@ -1,9 +1,10 @@
 name: apply susfs patches
 description: apply susfs patches
 inputs:
- nomount:
-  description: 'nomount'
-  required: true
+ flavor:
+  description: 'root flavor (next / kernelsu / bakasu)'
+  required: false
+  default: ''
 
 runs:
   using: composite
@@ -12,29 +13,62 @@ runs:
      shell: bash
      run: |
       SUSFS_BRANCH="gki-$ANDROID_VER-$KERNEL_VER"
-       git clone --depth 1 -b "$SUSFS_BRANCH" --single-branch https://gitlab.com/simonpunk/susfs4ksu.git
+      git clone --depth 1 -b "$SUSFS_BRANCH" --single-branch https://gitlab.com/simonpunk/susfs4ksu.git
 
       git config --global user.name "github-actions[bot]"
       git config --global user.email "41898282+github-actions[bot]@://github.com"
       
       cd susfs4ksu
-      git fetch https://gitlab.com/pershoot/susfs4ksu.git gki-android14-6.1-dev
-      git log ..FETCH_HEAD --oneline -n 2 | awk '{print $1}' | tac | xargs git cherry-pick
+      if [[ "$ANDROID_VER-$KERNEL_VER" == "android12-5.10" ]]; then
+        COMMIT="$SUSFS_510_COMMIT"
+      elif [[ "$ANDROID_VER-$KERNEL_VER" == "android13-5.15" ]]; then
+        COMMIT="$SUSFS_515_COMMIT"
+      elif [[ "$ANDROID_VER-$KERNEL_VER" == "android14-6.1" ]]; then
+        COMMIT="$SUSFS_61_COMMIT"
+      elif [[ "$ANDROID_VER-$KERNEL_VER" == "android15-6.6" ]]; then
+        COMMIT="$SUSFS_66_COMMIT"
+      fi
       
-      #cd susfs4ksu
-      #if [[ "$ANDROID_VER-$KERNEL_VER" == "android12-5.10" ]]; then
-        #COMMIT=ce2c2b2dea28c89d33f61af898cc18a93bf65ae9
-      #elif [[ "$ANDROID_VER-$KERNEL_VER" == "android13-5.15" ]]; then
-       # COMMIT=529919fbc9f8aee6ee70eb3a8890ef33af0a109c
-      #elif [[ "$ANDROID_VER-$KERNEL_VER" == "android14-6.1" ]]; then
-        #COMMIT=d1327b62e0854603cfc26e2226e0a993ec9b0656
-      #elif [[ "$ANDROID_VER-$KERNEL_VER" == "android15-6.6" ]]; then
-        #COMMIT=676d202ed2cc322a2f90bcb2b56bc4f6a864acb8
-      #fi
-      #git checkout "$COMMIT"
+      # pershoot's gki-android14-6.1-dev commits are KernelSU-Next (dev-susfs)
+      # only; other flavors take the simonpunk checkout as-is.
+      if [ "${{ inputs.flavor }}" = "next" ]; then
+       # 1. Fetch simonpunk's 6.1 branch as the reference baseline
+       git fetch --depth 30 https://gitlab.com/simonpunk/susfs4ksu gki-android14-6.1
+       SIMONPUNK_61=$(git rev-parse FETCH_HEAD)
+       
+       # 2. Fetch pershoot's 6.1-dev fork
+       git fetch --depth 30 https://gitlab.com/pershoot/susfs4ksu gki-android14-6.1-dev
+       PERSHOOT_61=$(git rev-parse FETCH_HEAD)
+        
+       # 3. Extract only pershoot's custom commits and apply them to the checked-out branch
+       if [[ $KERNEL_VER == 6.1 ]]; then
+        COMMITS=$(git rev-list --reverse "$SIMONPUNK_61..$PERSHOOT_61")
+       else
+        COMMITS=$(git rev-list --reverse --grep="fs/susfs" "$SIMONPUNK_61..$PERSHOOT_61")
+       fi
+       if [ -n "$COMMITS" ]; then
+         git cherry-pick $COMMITS
+       fi
+      fi
+      
 
       SUSFS4KSU="$ROOT/susfs4ksu"
       echo "SUSFS4KSU=$SUSFS4KSU" >> $GITHUB_ENV
+
+   - name: Enable SUSFS in KernelSU
+     if: inputs.flavor == 'kernelsu'
+     shell: bash
+     run: |
+      # tiann KernelSU ships no SUSFS: apply the enable patch to the root
+      # checkout. KernelSU-Next and BakaSU include SUSFS themselves.
+      PATCH="$SUSFS4KSU/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch"
+      if [ ! -f "$PATCH" ]; then
+        echo "Missing 10_enable_susfs_for_ksu.patch at $PATCH" >&2
+        exit 1
+      fi
+      git -C "$ROOT_DIR" apply --check "$PATCH"
+      git -C "$ROOT_DIR" apply "$PATCH"
+      echo "Applied SUSFS enable patch to KernelSU ($ROOT_COMMIT)"
        
    - name: Copy required files
      shell: bash
@@ -53,7 +87,7 @@ runs:
       sed -i '/#ifdef CONFIG_SECURITY_DEFEX/,/^#endif/d' fs/open.c
 
    - name: prepare namei.c for susfs patch
-     if: env.BRANCH == 'SM-S928B-Oneui9' || env.BRANCH == 'SM-S918B-Oneui9'
+     if: env.BRANCH == 'SM-S928B-Oneui9' || env.BRANCH == 'SM-S918B-Oneui9' || env.BRANCH == 'SM-S916B-Oneui9' || env.BRANCH == 'SM-S931B-Oneui9' || env.BRANCH == 'SM-S938B-Oneui9' || env.BRANCH == 'SM-X716B-Oneui9'
      shell: bash
      run: |
       cd "$COMMON"
@@ -73,9 +107,12 @@ runs:
      shell: bash
      run: |
        cd "$COMMON"
-       #fake patch trace/hooks/blk.h for susfs patching for kernel 6.1 and 5.15
-       if [[ $KERNEL_VER == 6.1 || $KERNEL_VER == 5.15 ]]; then
-         sed -i '/#include "internal.h"/a #include <trace/hooks/blk.h>' fs/namespace.c
+       # Fake patch trace/hooks/blk.h for SUSFS on 6.1 and 5.15
+       if ! grep -Fqx '#include <trace/hooks/blk.h>' fs/namespace.c; then
+        sed -i '/#include "internal.h"/a #include <trace/hooks/blk.h>' fs/namespace.c
+        echo "FAKE_PATCH=true" >> "$GITHUB_ENV"
+       else
+        echo "FAKE_PATCH=false" >> "$GITHUB_ENV"
        fi
        
        #remove kdp_ns section for susfs patch
@@ -146,7 +183,7 @@ runs:
         fi
        
    - name: undo namespace.c fake patch since trace/hooks/blk.h doesn't exist in kernel
-     if: ${{ !contains(env.BRANCH, 'LOS') }}
+     if: ${{ !contains(env.BRANCH, 'LOS') && env.FAKE_PATCH == 'true' }}
      shell: bash
      run: |
        cd "$COMMON"

@@ -3,6 +3,7 @@
 # The workflow is the source of truth: the feature steps below are transcriptions of the WildKernels
 # composite actions in .github/actions/* resolved for BRANCH=SM-A556B-Oneui7-bitA (6.1/android14),
 # and the source/toolchain/build/packaging steps mirror .github/actions/a556b/*. Keep them in sync.
+# Where one of our own actions has its steps in a script, the same script runs here. Only the bore option is missing.
 #
 #   WS=~/a556b/ws SOURCE_REF=main ./scripts/build-locally.sh
 #
@@ -15,6 +16,8 @@
 #   BAZEL_FLAGS   extra bazel build flags                                [--config=local --make_jobs=<n>]
 #   KSUN SUSFS NOMOUNT BBG UNICODEFIX DROIDSPACE MACVLAN NTSYNC BBRV3 IPV6_NAT TTL OPTIMIZATION
 #                 feature switches, "true"/"false"                       [all true]
+#   MANAGERS      KernelSU-Next manager apps the kernel obeys: official | own+official | own
+#                 (actions/a556b/ksun-managers/trust.sh)                        [own]
 #   USB_LOCKSCREEN "true": CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION, plus the five vendor_boot USB
 #                 modules checked against stock in $OUT/<name>-USB-lockscreen-modules-for-<firmware>
 #                 (actions/a556b/usb-modules/collect.sh)                    [false]
@@ -31,7 +34,9 @@ OUT=${OUT:-$WS/dist}
 for v in KSUN SUSFS NOMOUNT BBG UNICODEFIX DROIDSPACE MACVLAN NTSYNC BBRV3 IPV6_NAT TTL OPTIMIZATION; do
   eval ": \${$v:=true}"
 done
+MANAGERS=${MANAGERS:-own}
 USB_LOCKSCREEN=${USB_LOCKSCREEN:-false}
+[ "${BORE:-none}" = none ] || { echo "BORE=$BORE: only the workflow can add BORE"; exit 1; }
 JOBS=$(( $(nproc) > 2 ? $(nproc) - 2 : 1 ))
 BAZEL_FLAGS=${BAZEL_FLAGS-"--config=local --make_jobs=$JOBS"}
 
@@ -102,30 +107,12 @@ test -x tools/bazel
 
 # --- features, in the workflow's order ---------------------------------------------------------
 if [ "$KSUN" = true ]; then
-  step "KernelSU-Next (actions/ksun, susfs=$SUSFS)"
-  cd "$COMMON"
-  if [ "$SUSFS" = true ]; then
-    curl -LSs "https://raw.githubusercontent.com/pershoot/KernelSU-Next/dev-susfs/kernel/setup.sh" | bash -s dev-susfs
-  else
-    curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s dev
-    cfg --enable CONFIG_KSU
-  fi
-  cd "$COMMON/KernelSU-Next"
-  git fetch origin dev 2>/dev/null || true
-  KSU_GIT_VERSION=$(git rev-list --count refs/remotes/origin/dev 2>/dev/null)
-  KSU_GIT_TAG=$(git describe --tags --abbrev=0 refs/remotes/origin/dev 2>/dev/null || echo "")
-  KSU_VERSION=$((30000 + KSU_GIT_VERSION))
-  sed -i "s/^KSU_VERSION_FALLBACK := 1$/KSU_VERSION_FALLBACK := ${KSU_VERSION}/" kernel/Kbuild
-  sed -i "s/^KSU_VERSION_TAG_FALLBACK := v0.0.1$/KSU_VERSION_TAG_FALLBACK := ${KSU_GIT_TAG}/" kernel/Kbuild
-  export KSU_VERSION KSU_GIT_TAG
-  if [ "$SUSFS" = true ]; then
-    sed -i \
-      -e 's/^static int security_context_to_sid_with_policy(/int security_context_to_sid_with_policy(/' \
-      -e 's/^static int security_sid_to_context_with_policy(/int security_sid_to_context_with_policy(/' \
-      -e 's/^static void security_compute_av_user_with_policy(/void security_compute_av_user_with_policy(/' \
-      kernel/feature/selinux_hide.c
-  fi
-  echo "KernelSU-Next $KSU_GIT_TAG ($KSU_VERSION) $(git rev-parse --short HEAD)"
+  step "KernelSU-Next (actions/a556b/ksun, susfs=$SUSFS)"
+  bash "$BUILDER/.github/actions/a556b/ksun/add.sh" "$SUSFS"
+  step "Trusted KernelSU-Next managers (actions/a556b/ksun-managers): $MANAGERS"
+  bash "$BUILDER/.github/actions/a556b/ksun-managers/trust.sh" "$COMMON/KernelSU-Next" "$MANAGERS"
+  reload_env
+  echo "KernelSU-Next $KSU_GIT_TAG ($KSU_VERSION, UAPI $KSU_UAPI) $(git -C "$COMMON/KernelSU-Next" rev-parse --short HEAD)"
 fi
 
 if [ "$KSUN" = true ] && [ "$SUSFS" = true ]; then
@@ -133,14 +120,18 @@ if [ "$KSUN" = true ] && [ "$SUSFS" = true ]; then
   cd "$WS"; rm -rf susfs4ksu
   git clone -q --depth 1 -b "gki-$ANDROID_VER-$KERNEL_VER" --single-branch https://gitlab.com/simonpunk/susfs4ksu.git
   cd susfs4ksu
-  git -c user.name=builder -c user.email=builder@localhost fetch -q https://gitlab.com/pershoot/susfs4ksu.git gki-android14-6.1-dev
-  git log ..FETCH_HEAD --oneline -n 2 | awk '{print $1}' | tac | xargs -r git -c user.name=builder -c user.email=builder@localhost cherry-pick
+  # pershoot's commits for KernelSU-Next, on top of the simonpunk commit they are based on
+  git fetch -q --depth 30 https://gitlab.com/simonpunk/susfs4ksu gki-android14-6.1; SIMONPUNK_61=$(git rev-parse FETCH_HEAD)
+  git fetch -q --depth 30 https://gitlab.com/pershoot/susfs4ksu gki-android14-6.1-dev
+  git rev-list --reverse "$SIMONPUNK_61..FETCH_HEAD" | xargs -r git -c user.name=builder -c user.email=builder@localhost cherry-pick
   SUSFS4KSU=$WS/susfs4ksu
   cd "$COMMON"
   cp "$SUSFS4KSU/kernel_patches/fs/"* ./fs/
   cp "$SUSFS4KSU/kernel_patches/include/linux/"* ./include/linux/
   cp "$SUSFS4KSU/kernel_patches/50_add_susfs_in_gki-$ANDROID_VER-$KERNEL_VER.patch" ./
   sed -i '/#ifdef CONFIG_SECURITY_DEFEX/,/^#endif/d' fs/open.c
+  # the patch looks for an include this kernel does not have, so it gets it for as long as patch runs
+  sed -i '/#include "internal.h"/a #include <trace/hooks/blk.h>' fs/namespace.c
   sed -i '/copy_flags = CL_COPY_UNBINDABLE | CL_EXPIRE;/,/#endif/ {
     /#ifdef CONFIG_KDP_NS/,/#endif/ {
        /#else/,/#endif/!d
@@ -150,6 +141,7 @@ if [ "$KSUN" = true ] && [ "$SUSFS" = true ]; then
    }' fs/namespace.c
   patch -p1 < "50_add_susfs_in_gki-$ANDROID_VER-$KERNEL_VER.patch" || true
   rm -f "50_add_susfs_in_gki-$ANDROID_VER-$KERNEL_VER.patch"
+  sed -i '/#include <trace\/hooks\/blk.h>/d' fs/namespace.c
   # kernel_patches/samsung/$BRANCH/*.patch: none exist for SM-A556B
   if grep -q 'VMA_PAD_START(' fs/proc/task_mmu.c && ! grep -qE '#include <linux/pgsize_migration(_inline)?\.h>|define VMA_PAD_START' fs/proc/task_mmu.c; then
     sed -i '1a #ifndef VMA_PAD_START\n#define VMA_PAD_START(vma) ((vma)->vm_end)\n#endif' fs/proc/task_mmu.c
@@ -158,12 +150,14 @@ if [ "$KSUN" = true ] && [ "$SUSFS" = true ]; then
     sed -i '/#include <linux\/pkeys.h>/a #include <linux/page_size_compat.h>' fs/proc/task_mmu.c
   fi
   cfg --enable CONFIG_KSU_SUSFS
+  step "Check SUSFS (actions/a556b/susfs-check)"
+  bash "$BUILDER/.github/actions/a556b/susfs-check/check.sh" "$SUSFS4KSU"
 fi
 
 if [ "$KSUN" = true ] && [ "$NOMOUNT" = true ]; then
   step "NoMount (actions/nomount)"
   cd "$COMMON"
-  curl -LSs https://raw.githubusercontent.com/maxsteeel/nomount/refs/heads/dev/kernel/setup.sh | bash -
+  curl -LSs https://raw.githubusercontent.com/maxsteeel/nomount/refs/heads/master/kernel/setup.sh | bash -
   cfg --enable CONFIG_NOMOUNT
 fi
 
@@ -186,8 +180,10 @@ if [ "$DROIDSPACE" = true ]; then
   step "Droidspaces (actions/droidspaces)"
   cd "$COMMON"
   patch -p1 < "$KERNEL_PATCHES/common/droidspaces/fix_sysvipc_kabi_6_7_8.patch"
-  for c in SYSVIPC POSIX_MQUEUE IPC_NS PID_NS USER_NS DEVTMPFS NETFILTER_XT_MATCH_ADDRTYPE NETFILTER_XT_TARGET_REJECT \
-           NETFILTER_XT_TARGET_LOG NETFILTER_XT_MATCH_RECENT IP_SET IP_SET_HASH_IP IP_SET_HASH_NET NETFILTER_XT_SET; do
+  # without the macvlan and IPv6 NAT the action also switches on: they follow MACVLAN and IPV6_NAT
+  for c in SYSVIPC POSIX_MQUEUE IPC_NS PID_NS USER_NS DEVTMPFS NETFILTER_XT_MATCH_ADDRTYPE IP_NF_TARGET_REJECT \
+           IP6_NF_TARGET_REJECT NETFILTER_XT_TARGET_LOG NETFILTER_XT_MATCH_RECENT IP_SET IP_SET_HASH_IP IP_SET_HASH_NET \
+           NETFILTER_XT_SET TMPFS_POSIX_ACL TMPFS_XATTR; do
     cfg --enable "CONFIG_$c"
   done
   if [ "$MACVLAN" = true ]; then step "MACVLAN (actions/a556b/extras)"; cfg --enable CONFIG_MACVLAN; fi
@@ -230,7 +226,7 @@ if [ "$TTL" = true ]; then
 fi
 
 if [ "$OPTIMIZATION" = true ]; then
-  step "Optimization patches (actions/optimization, SM-A556 path)"
+  step "Optimization patches (actions/optimization, SM-A556 path, without its settings like actions/a556b/optimization)"
   cd "$COMMON"
   P=$KERNEL_PATCHES/common
   patch -p1 < "$P/optimized_mem_operations.patch"
@@ -259,15 +255,8 @@ if [ "$OPTIMIZATION" = true ]; then
   patch -p1 < "$P/use_unlikely_wrap_cpufreq.patch"
 fi
 
-if [ "$KSUN" = true ]; then
-  step "Kernel configuration (actions/configs)"
-  for c in OVERLAY_FS TMPFS_XATTR TMPFS_POSIX_ACL KALLSYMS KALLSYMS_ALL KPM; do cfg --enable "CONFIG_$c"; done
-  T="$COMMON/arch/arm64/configs/s5e8845-bazel_defconfig"
-  for c in UH UH_RKP UH_LKMAUTH UH_LKM_BLOCK RKP RKP_CFP_JOPP RKP_CFP_ROPP RKP_CFP SECURITY_DEFEX PROCA FIVE KDP KDP_NS KNOX_NCM; do
-    "$COMMON/scripts/config" --file "$T" --disable "CONFIG_$c"
-  done
-  sed -i 's/check_defconfig//' "$COMMON/build.config.gki"
-fi
+step "Kernel configuration (actions/a556b/configs)"
+bash "$BUILDER/.github/actions/a556b/configs/apply.sh"
 
 step "Kernel name (actions/a556b/kernel-name)"
 cd "$COMMON"
@@ -289,6 +278,7 @@ esac
 
 # --- build (actions/a556b/build) --------------------------------------------------------------
 step "bazel build //projects/s5e8845:s5e8845_user"
+bash "$BUILDER/.github/actions/a556b/build/rejects.sh"
 cd "$CONFIG"
 BAZEL_LTO=""; case "$LTO" in thin|full) BAZEL_LTO="--lto=$LTO";; esac
 set -x
@@ -305,10 +295,23 @@ for f in bazel-bin/projects/s5e8845/s5e8845_user/Image bazel-bin/projects/s5e884
 echo "Image: $KERNEL_IMAGE ($(stat -L -c %s "$KERNEL_IMAGE") bytes)"
 cp -L "$KERNEL_IMAGE" "$ANYKERNEL3/Image"
 "$COMMON/scripts/extract-ikconfig" "$ANYKERNEL3/Image" > "$WS/ikconfig.txt"
-grep -E '^(# )?CONFIG_(UH|RKP|KDP|SECURITY_DEFEX|PROCA|FIVE|LTO_(NONE|CLANG_THIN|CLANG_FULL)|KSU|KSU_SUSFS|NOMOUNT|BBG|NTSYNC|TCP_CONG_BBR3|SYSVIPC|PID_NS|USER_NS|MACVLAN|MODVERSIONS|MODULE_SIG_PROTECT)( |=)' "$WS/ikconfig.txt" || true
+# settings that neither a default build nor these options explain, or stock modules that the kernel would
+# refuse: the zip gets a name that says so
+CHANGED=""
+python3 -I "$BUILDER/.github/actions/a556b/ak3zip-prep/settings.py" check "$WS/ikconfig.txt" "ksun=$KSUN" "susfs=$SUSFS" \
+  "nomount=$NOMOUNT" "bbg=$BBG" "droidspace=$DROIDSPACE" "macvlan=$MACVLAN" "ntsync=$NTSYNC" "bbrv3=$BBRV3" \
+  "ipv6_nat=$IPV6_NAT" "ttl=$TTL" "usb_lockscreen=$USB_LOCKSCREEN" "lto=$LTO" || CHANGED=-SETTINGS-CHANGED
+python3 -I "$BUILDER/.github/actions/a556b/ak3zip-prep/modules.py" check "$ANYKERNEL3/Image" || CHANGED=$CHANGED-MODULES-REFUSED
+grep -E '^(# )?CONFIG_(UH|RKP|KDP|SECURITY_DEFEX|PROCA|FIVE|LTO_(NONE|CLANG_THIN|CLANG_FULL)|KSU|KSU_SUSFS|NOMOUNT|BBG|NTSYNC|TCP_CONG_BBR3|SYSVIPC|PID_NS|USER_NS|MACVLAN|HZ|MODVERSIONS|MODULE_SIG_PROTECT)( |=)' "$WS/ikconfig.txt" || true
 for bad in CONFIG_UH CONFIG_RKP CONFIG_KDP CONFIG_SECURITY_DEFEX CONFIG_PROCA CONFIG_FIVE; do
   grep -q "^$bad=y" "$WS/ikconfig.txt" && { echo "$bad still enabled"; exit 1; }
 done
+grep -qx 'CONFIG_HZ=250' "$WS/ikconfig.txt" || { echo "the stock modules need CONFIG_HZ=250, the Image has another value"; exit 1; }
+if [ -n "${KSU_MANAGER_LIST:-}" ]; then
+  found=$(grep -aoE '0x[0-9a-f]+:[0-9a-f]{64}(,0x[0-9a-f]+:[0-9a-f]{64})*' "$ANYKERNEL3/Image" | sort -u || true)
+  echo "trusted KernelSU-Next managers: ${found:-none}"
+  [ "$found" = "$KSU_MANAGER_LIST" ] || { echo "the Image trusts other managers than chosen: expected $KSU_MANAGER_LIST"; exit 1; }
+fi
 
 NAME="SM-A556B-${SOURCE_TAG}"
 [ "$KSUN" = true ] && NAME="$NAME-KSUN${KSU_VERSION:-}"
@@ -322,6 +325,7 @@ NAME="SM-A556B-${SOURCE_TAG}"
 [ "$TTL" = true ] && NAME="$NAME-TTL"
 [ "$UNICODEFIX" = true ] && NAME="$NAME-UF"
 case "$LTO" in thin|full) NAME="$NAME-LTO_$LTO";; esac
+NAME=$NAME$CHANGED
 mkdir -p "$OUT"
 # the version text the zip prints while flashing: a firmware tag replaces the firmware on its first
 # line, then the source commit is added; then the AnyKernel3's own pack.sh (arm64 + Linux 6.1 check,
@@ -347,3 +351,4 @@ if [ "$USB_LOCKSCREEN" = true ]; then
 fi
 step "done: $OUT/$NAME-AnyKernel3.zip"
 ls -la "$OUT"
+[ -z "$CHANGED" ] || { echo "this kernel is not as expected ($CHANGED), see the lists above"; exit 1; }

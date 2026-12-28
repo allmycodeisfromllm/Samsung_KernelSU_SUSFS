@@ -1,0 +1,33 @@
+name: add BORE scheduler
+description: >
+  apply BORE 5.1.0 for this kernel (patches/a556b-bore) and choose whether it is switched on at boot
+
+inputs:
+  mode:
+    description: off-at-boot (built in, kernel.sched_bore=1 switches it on) or on-at-boot
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: apply the patches and enable BORE in the defconfig
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+      run: |
+        set -euo pipefail
+        case $MODE in
+          off-at-boot) at_boot=--disable ;;
+          on-at-boot) at_boot=--enable ;;
+          *) echo "::error::bore has to be off-at-boot or on-at-boot, not '$MODE'"; exit 1 ;;
+        esac
+        # No fuzz: the Droidspaces and optimization patches edit the same files. If one of them ever
+        # changes a line BORE relies on, the build stops here instead of guessing the right place.
+        for p in "$GITHUB_WORKSPACE"/patches/a556b-bore/*.patch; do
+          echo "Applying ${p##*/}"
+          patch -p1 -F0 -d "$COMMON" --no-backup-if-mismatch < "$p"
+        done
+        "$COMMON/scripts/config" --file "$GKI_DEFCONFIG" --enable CONFIG_SCHED_BORE
+        "$COMMON/scripts/config" --file "$GKI_DEFCONFIG" "$at_boot" CONFIG_SCHED_BORE_DEFAULT_ON
+        # for the check of the built Image and the summary
+        echo "BORE_MODE=$MODE" >> "$GITHUB_ENV"
