@@ -24,12 +24,15 @@ everything of ours lives in separate files so `git merge upstream/main` stays co
 | `scripts/build-locally.sh` | the same sequence without Actions, for a shell in the container |
 | `.github/workflows/lkm-test.yml` + `lkm-test/` | the KSU-less LKM-test kernel for the KernelSU-Next LKM experiment (8 MB kernel log via `log_buf_len=8M`, so a failed module load can be read back), plus (best-effort) `lkmtest.ko`, KernelSU-Next's `kernelsu.ko` built from source against that kernel (`ksun_ref`), and upstream's `check_symbol` run for it and the official prebuilt module (`ksun_ci_run`) against the kernel's `vmlinux` |
 | `.github/workflows/sync-upstream.yml` | daily: fast-forward `main` from WildKernels and merge it into `a556b` (needs the `FORK_SYNC_TOKEN` secret) |
+| `.github/workflows/sync-apatch.yml` | after every push to `a556b`, the daily one included: merge it into `a556b-apatch` (same secret) |
 | `.github/workflows/sync-wildkernels-patches.yml` | weekly: regenerate `patches/a556b` from jimsterino's A556B branch and open a PR when it changed |
 | `.github/runner/` | job-started gate for the shared self-hosted runner |
 
-Branches: `main` mirrors upstream, `a556b` is ours. Upstream's `main.yml` (the matrix of all their devices)
-is disabled in this fork. Keep it disabled: its jobs set no `cache-mode`, so they could write the
-Kleaf toolchain entry in the Actions cache, which only the `toolchain-cache` jobs are meant to fill.
+Branches: `main` mirrors upstream, `a556b` is ours, `a556b-apatch` is `a556b` plus what the base kernel
+for APatch needs (no KernelSU, and its zip alone flashes an unrooted kernel). Upstream's `main.yml`
+(the matrix of all their devices) is disabled in this fork. Keep it disabled: its jobs set no
+`cache-mode`, so they could write the Kleaf toolchain entry in the Actions cache, which only the
+`toolchain-cache` jobs are meant to fill.
 A workflow that a sync merges in from upstream has the same access unless it sets `cache-mode`.
 Flash the `*-AnyKernel3.zip` artifact with the KernelSU-Next manager, Kernel Flasher or a custom
 recovery. The artifact is the zip itself: take it from the run page or the release, or with

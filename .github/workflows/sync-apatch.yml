@@ -1,0 +1,58 @@
+name: Sync a556b-apatch with a556b
+
+# a556b-apatch is a556b plus the few things the base kernel for APatch needs. Every push to a556b, ours
+# or the daily sync's (sync-upstream.yml), starts this and is merged into a556b-apatch.
+# Upstream's files are the same on both branches, so only a change of our own in the places that differ
+# (mostly in a556b.yml) can conflict. Then this run fails, and a556b-apatch stays as it was until a556b
+# is merged into it by hand. It is a workflow of its own so that this never looks like a broken daily sync.
+# Needs the FORK_SYNC_TOKEN secret for the same reason as sync-upstream.yml. Without it the run changes
+# nothing and only says so.
+
+on:
+  push:
+    branches: [a556b]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Uses no cache, so it gets no cache access (see sync-upstream.yml).
+cache-mode: none
+
+concurrency:
+  group: ${{ github.workflow }}
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      HAS_TOKEN: ${{ secrets.FORK_SYNC_TOKEN != '' }}
+    steps:
+      - name: No token, no merge
+        if: env.HAS_TOKEN != 'true'
+        run: echo "::warning::a556b-apatch was not updated, because there is no FORK_SYNC_TOKEN secret"
+
+      - name: Checkout a556b
+        if: env.HAS_TOKEN == 'true'
+        uses: actions/checkout@v5
+        with:
+          ref: a556b
+          fetch-depth: 0
+          token: ${{ secrets.FORK_SYNC_TOKEN }}
+
+      - name: Merge a556b into a556b-apatch
+        if: env.HAS_TOKEN == 'true'
+        run: |
+          set -euo pipefail
+          if git merge-base --is-ancestor a556b origin/a556b-apatch; then echo "a556b-apatch already contains a556b"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -q -B a556b-apatch origin/a556b-apatch
+          if ! git merge --no-edit a556b; then
+            files=$(git diff --name-only --diff-filter=U | paste -sd ' ')
+            echo "::error::a556b-apatch is behind a556b: the merge stopped (conflicts in: ${files:-none, see the log}). Merge a556b into it by hand. a556b itself is fine."
+            exit 1
+          fi
+          git push origin HEAD:a556b-apatch
+          echo "merged $(git rev-parse --short a556b) into a556b-apatch"
