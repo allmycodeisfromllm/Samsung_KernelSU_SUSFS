@@ -587,9 +587,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          LATEST_TAG=$(gh api "repos/${{ github.repository }}/tags" --jq '.[0].name' 2>/dev/null || echo "")
-          [ -n "$LATEST_TAG" ] || LATEST_TAG="v1.0-r0"
-          NEW_TAG=$(echo "$LATEST_TAG" | awk -F'-r' '{suffix=$2; if (!suffix) suffix=0; suffix++; printf "%s-r%d", $1, suffix}')
+          set -euo pipefail
+          # Only the kernels' own tags count: the manager app has one here too (ksun-manager).
+          TAGS=$(gh api --paginate "repos/${{ github.repository }}/tags" --jq '.[].name')
+          LATEST_TAG=$(grep -E '^v[0-9]+\.[0-9]+-r[0-9]+$' <<< "$TAGS" | sort -V | tail -n1 || true)
+          NEW_TAG=$(awk -F'-r' '{printf "%s-r%d", $1, $2 + 1}' <<< "${LATEST_TAG:-v1.0-r0}")
           echo "NEW_TAG=$NEW_TAG" >> "$GITHUB_ENV"
           echo "tag: $NEW_TAG"
 
