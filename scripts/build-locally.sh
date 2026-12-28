@@ -5,6 +5,10 @@
 # and the source/toolchain/build/packaging steps mirror .github/actions/a556b/*. Keep them in sync.
 # Where one of our own actions has its steps in a script, the same script runs here. Only the bore option is missing.
 #
+# On the branch a556b-apatch the switches below keep a556b's defaults: without KSUN=false this builds a kernel with
+# KernelSU-Next, which must not be patched with APatch. KSUN=false builds the base kernel for APatch, but its name
+# does not say so and the APatch check of a556b.yml does not run here.
+#
 #   WS=~/a556b/ws SOURCE_REF=main ./scripts/build-locally.sh
 #
 # Environment (all optional):

@@ -644,6 +644,10 @@ jobs:
           {
             echo "SM-A556B (Galaxy A55 5G) kernel built from allmycodeisfromllm/A556B-source @ \`${{ inputs.source_ref }}\`."
             echo
+            if [ "${{ inputs.apatch }}" = true ]; then
+              echo "**This is the base kernel for APatch, without root:** patch it with APatch before use. The zip on its own flashes an unrooted kernel."
+              echo
+            fi
             echo "Flash the AnyKernel3 zip with the KernelSU-Next manager, Kernel Flasher or a custom recovery. Built for the SM-A556B: the zip writes the kernel into boot_a (slot A) only and stops unless the phone reports the Galaxy A55 codename a55x and slot A. Other A55 models report the same codename, so check your model first. vbmeta, init_boot, vendor_boot, vendor_dlkm and dtbo stay stock."
             echo
             echo "Features:"
