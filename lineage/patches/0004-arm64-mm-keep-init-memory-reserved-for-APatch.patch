@@ -1,0 +1,49 @@
+Subject: [PATCH] arm64: mm: keep init memory reserved for APatch
+
+An Image patched with APatch (KernelPatch 0.14.0) panics on the SM-A556B
+about 50 seconds after it starts, with Android already up: UFS writes into
+a freed init page, the S2MPU denies it, the UFS reset fails and F2FS hits
+a BUG.
+
+The bootloader (A556BXXSABYI1) tells the H-Arx hypervisor which part of the
+kernel no device may access: from the load address plus the VirtualAddress
+of .text in the PE header up to the target of the Image's first branch.
+H-Arx rounds both inwards to 64 KiB. In an unpatched Image that branch goes
+to primary_entry, less than 64 KiB into .init.text (0xa3dc bytes in our
+builds), so the range ends at __init_begin. APatch points the branch at its
+own code behind .data, and the range then covers the init memory and nearly
+all of .data as well. exynos-s2mpu.ko has the range enforced when it loads.
+By then free_initmem() has already given the init pages to the page
+allocator.
+
+Keep them reserved and only unmap them. This costs about 4.4 MiB. With
+KernelPatch 0.14.0 nothing else in the range ever reaches the page
+allocator, and no exported symbol or structure changes.
+---
+ arch/arm64/mm/init.c | 13 ++++++++++---
+ 1 file changed, 10 insertions(+), 3 deletions(-)
+
+diff --git a/arch/arm64/mm/init.c b/arch/arm64/mm/init.c
+index 4fabbcff8..cbf74c9e4 100755
+--- a/arch/arm64/mm/init.c
++++ b/arch/arm64/mm/init.c
+@@ -501,9 +501,16 @@ void __init mem_init(void)
+ 
+ void free_initmem(void)
+ {
+-	free_reserved_area(lm_alias(__init_begin),
+-			   lm_alias(__init_end),
+-			   POISON_FREE_INITMEM, "unused kernel");
++	/*
++	 * APatch points the first branch of the Image at its own code behind
++	 * .data. The S5E8845 bootloader takes the target of that branch as the
++	 * end of the kernel's read-only part, so the hypervisor closes the
++	 * init memory to all devices as well. If these pages were freed, the
++	 * first UFS transfer to or from one of them would raise an S2MPU fault
++	 * and end in an F2FS panic, so keep them reserved.
++	 */
++	pr_info("Keeping unused kernel memory: %ldK (for APatch)\n",
++		(__init_end - __init_begin) >> 10);
+ 	/*
+ 	 * Unmap the __init region but leave the VM area in place. This
+ 	 * prevents the region from being reused for kernel modules, which

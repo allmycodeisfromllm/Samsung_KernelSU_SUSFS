@@ -1,0 +1,24 @@
+# Header files the feature set changes, each read with one question: does a module the ROM ships
+# use what changed? (A changed constant, macro or inline function reaches no symbol CRC and no type
+# description.) "compare-headers.py --expect <this file>" fails on a changed header that is not
+# listed here with this digest of its content. "module-view.py <base out> <modified out>" shows which
+# modules include each changed header; the statements below about includes and uses come from it
+# and from a search of every source file compiled into a module.
+#
+# <path>                          <digest>           # what changes, and why no prebuilt module is affected
+
+fs/f2fs/f2fs.h                    87af6c9d128f370f   # DEFAULT_IO_TIMEOUT 20 -> 6 ms; f2fs is built in, no module includes the header
+fs/f2fs/gc.h                      1a3cd22bd337d66e   # DEF_GC_THREAD_URGENT_SLEEP_TIME 500 -> 50 ms; no module includes it
+fs/f2fs/segment.h                 6a6300bdc82ae12b   # DEF_MIN_FSYNC_BLOCKS 8 -> 20; no module includes it
+include/linux/fs.h                0ec0ce6ea7047380   # struct file aligned(4) -> aligned(8); it holds pointers, so its alignment already was 8 (every module includes fs.h; no offset in any type changed)
+include/linux/jbd2.h              63ba67f005348829   # JBD2_DEFAULT_MAX_COMMIT_AGE 5 -> 30; no module includes it (ext4 and jbd2 are built in)
+include/linux/sched.h             fefa9cee7f9775f2   # sysvsem/sysvshm move into ANDROID_KABI slots 6-8 of task_struct (layout.txt); nothing else changes, and no module source names those two members
+include/linux/tcp.h               67706554e7dfd923   # two bit-fields in spare bits of tcp_sock (layout.txt); 22 modules include it, only scsc_wlan reads tcp_sock (snd_cwnd, snd_una, prior_cwnd: offsets unchanged)
+include/net/sock.h                d584e504dc7e82a3   # _SK_MEM_PACKETS 256 -> 1024 (default socket buffer limits); 39 modules include it, but the constant and SK_WMEM_MAX/SK_RMEM_MAX are used in net/core/sock.c, net/ipv4/arp.c and net/ipv6/ndisc.c only
+include/net/tcp.h                 b84b1b68e92764ee   # BBRv3: tcp_skb_cb, rate_sample, tcp_ca_event (layout.txt), TCP_CONG_MASK gains a flag, new inline helpers and structs, no existing inline function changed; included by slhc, scsc_wlan and cpif, whose sources use none of it
+include/uapi/linux/inet_diag.h    d33e2bc75db66d81   # tcp_bbr_info grows, enum tcp_bbr_phase added (layout.txt); no module includes it
+include/uapi/linux/rtnetlink.h    8a28ffb432737821   # two RTAX_FEATURE bits added and put into RTAX_FEATURE_MASK; 44 modules include it, the mask is used in net/core/rtnetlink.c and net/ipv4/metrics.c only
+include/uapi/linux/ntsync.h       006437ee52a3e04f   # new file (ntsync ioctl numbers); no module includes it
+kernel/sched/features.h           d72855caac6ce665   # CACHE_HOT_BUDDY default true -> false; list and order of the features unchanged. Included by ems, xperf, exynos_devfreq, exynos-ufcc and exynos-main-profiler through sched.h; none of them tests a scheduler feature, and with SCHED_DEBUG and jump labels a test reads the key kept in the kernel, not a compiled-in default
+include/linux/susfs.h             763a502a37c3ffa3   # new file (SUSFS; KSU variant only); no module includes it
+include/linux/susfs_def.h         e8a1cee4b41bcdce   # new file (SUSFS; KSU variant only); no module includes it; its flag bits (thread flags 33-35, address-space flags 33-39, one mount flag) are unused in this tree

@@ -1,0 +1,10 @@
+__pycache__/
+# what ci/build.sh makes (the PC project has the same layout)
+/deps/
+/kernel/
+/kernel-*/
+/out-*/
+/toolchain/
+/AnyKernel3-lineage/
+/dist/
+/report/

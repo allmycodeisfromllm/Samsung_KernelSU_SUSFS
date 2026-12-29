@@ -1,25 +1,235 @@
 name: Build LineageOS kernel (a55x)
 
-# The workflow itself is on branch a556b-lineage (its lineage/README.md says what it builds and
-# checks). GitHub offers "Run workflow" only for workflow files that are on the default branch as
-# well, so this file stands in for it here: pick "Use workflow from: a556b-lineage", or
-#   gh workflow run lineage.yml --ref a556b-lineage
-# Run from any other branch, it stops at once.
+# Branch a556b-lineage: kernels for LineageOS 24.0 on the Galaxy A55 (a55x). They are built from
+# LineageOS's own kernel source (LineageOS/android_kernel_samsung_a55x, at the commit the published
+# builds carry) with our parts, and they only fit LineageOS: One UI's kernel and modules are another
+# source. root=ksun gives KernelSU-Next with SUSFS, root=apatch the base kernel for APatch (patch it in
+# the APatch app after flashing), root=none no root. lineage/ci/build.sh does all the work, and does it
+# the same way on a PC; lineage/README.md says what each step and check is for.
+#
+# GitHub offers "Run workflow" only for files that are on the default branch as well, so a556b has a
+# placeholder of this file: pick "Use workflow from: a556b-lineage", or
+#   gh workflow run lineage.yml --ref a556b-lineage -f root=apatch
+# The zip is kept as an artifact (the zip file itself, not a zip around it). No releases from here.
 
-permissions: {}
+permissions:
+  contents: read
 
 # Uses no cache, so it gets no cache access (see sync-upstream.yml).
 cache-mode: none
 
 on:
   workflow_dispatch:
+    inputs:
+      root:
+        description: Root solution (ksun = KernelSU-Next with SUSFS; apatch = base kernel for APatch, patch it in the APatch app after flashing; none = no root)
+        required: true
+        type: choice
+        options: [ksun, apatch, none]
+        default: ksun
+      managers:
+        description: Manager apps KernelSU-Next obeys (own = only the app ksun-manager.yml signs with our key; official = KernelSU-Next's and pershoot's) - root=ksun only
+        required: true
+        type: choice
+        options: [own, own+official, official]
+        default: own
+      nomount:
+        description: NoMount - root=ksun only
+        type: boolean
+        default: true
+      bbg:
+        description: Baseband Guard
+        type: boolean
+        default: true
+      unicodefix:
+        description: Unicode fix
+        type: boolean
+        default: true
+      droidspace:
+        description: Droidspaces (namespaces, SysV IPC, ...) - our own ROM's drivers need the user namespaces it turns on, so with it off choose roms=official
+        type: boolean
+        default: true
+      macvlan:
+        description: macvlan, with droidspace
+        type: boolean
+        default: true
+      ntsync:
+        description: ntsync
+        type: boolean
+        default: true
+      bbrv3:
+        description: BBRv3 (cubic stays the default)
+        type: boolean
+        default: true
+      ipv6_nat:
+        description: IP sets and IPv6 NAT
+        type: boolean
+        default: true
+      ttl:
+        description: TTL/HL targets
+        type: boolean
+        default: true
+      optimization:
+        description: WildKernels' optimization patches (patches only, no settings)
+        type: boolean
+        default: true
+      kernel_suffix:
+        description: Appended to the kernel release (auto = -Wild, -Wild-APatch or -Wild-rootless)
+        required: true
+        type: string
+        default: auto
+      roms:
+        description: ROMs whose drivers the kernel has to load (official = LineageOS's own build, own = our own LineageOS ROM)
+        required: true
+        type: choice
+        options: [official own, official, own]
+        default: official own
+      runner:
+        description: Where to build (github = free standard runner, Ubuntu 24.04 with the pahole 1.25 of LineageOS's builds, about 1 to 1.5 hours; github-large = the organization's paid larger runner, Ubuntu 26.04 with pahole 1.31)
+        required: true
+        type: choice
+        options: [github, github-large]
+        default: github
+      large_size:
+        description: Larger runner for runner=github-large, billed per minute (8-core $0.022, 16-core $0.042, 32-core $0.082, 64-core $0.162, 96-core $0.252)
+        required: true
+        type: choice
+        options: [8-core, 16-core, 32-core, 64-core, 96-core]
+        default: 16-core
+      deps_archive:
+        description: Empty, or our parts from this copy instead of from their projects, for when a pinned commit is gone there (https URL of a .tar.zst holding the part folders with their .git at the top, as the own ROM's kernel/parts.tar.zst)
+        type: string
+        default: ""
+      deps_sha256:
+        description: The sha256 of that copy (needed with deps_archive)
+        type: string
+        default: ""
 
 jobs:
-  placeholder:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
+  build:
+    name: a55x LineageOS ${{ inputs.root }} on ${{ inputs.runner == 'github-large' && format('kernel-{0}', inputs.large_size) || inputs.runner }}
+    # as in a556b.yml: on a personal account github-large falls back to the standard runner, whose
+    # first step then stops with an explanation
+    runs-on: >-
+      ${{ inputs.runner == 'github-large' && github.event.repository.owner.type == 'Organization'
+      && format('kernel-{0}', inputs.large_size)
+      || 'ubuntu-24.04' }}
+    # the larger runner bills per minute, so a hung job there is cut off after two hours
+    timeout-minutes: ${{ inputs.runner == 'github-large' && 120 || 330 }}
+    env:
+      ROOT: ${{ inputs.root }}
+      MANAGERS: ${{ inputs.managers }}
+      NOMOUNT: ${{ inputs.nomount }}
+      BBG: ${{ inputs.bbg }}
+      UNICODEFIX: ${{ inputs.unicodefix }}
+      DROIDSPACE: ${{ inputs.droidspace }}
+      MACVLAN: ${{ inputs.macvlan }}
+      NTSYNC: ${{ inputs.ntsync }}
+      BBRV3: ${{ inputs.bbrv3 }}
+      IPV6_NAT: ${{ inputs.ipv6_nat }}
+      TTL: ${{ inputs.ttl }}
+      OPTIMIZATION: ${{ inputs.optimization }}
+      KERNEL_SUFFIX: ${{ inputs.kernel_suffix }}
+      ROMS: ${{ inputs.roms }}
+      CLANG: r596125
+      # deps/ from a copy instead of from the projects themselves (lineage/ci/build.sh): for when a
+      # pinned commit can no longer be fetched there. Empty: from the projects.
+      DEPS_ARCHIVE: ${{ inputs.deps_archive }}
+      DEPS_SHA256: ${{ inputs.deps_sha256 }}
+
     steps:
-      - name: Pick branch a556b-lineage
+      - name: Check the larger runner is reachable
+        if: inputs.runner == 'github-large' && github.event.repository.owner.type != 'Organization'
         run: |
-          echo "::error::This is only a placeholder: the workflow is on branch a556b-lineage. Run it with 'Use workflow from: a556b-lineage' (gh workflow run lineage.yml --ref a556b-lineage)."
+          echo "::error::runner=github-large needs a repository owned by an organization (this one belongs to a ${{ github.event.repository.owner.type }} account): larger runners only exist for organizations on GitHub Team or Enterprise Cloud. Pick runner=github."
           exit 1
+
+      - name: Checkout builder
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      # ---- standard hosted runner only: room for the compiler and three kernel trees (about 20 GB) ----
+      - name: Free disk space
+        if: inputs.runner == 'github'
+        uses: endersonmenezes/free-disk-space@7901478139cff6e9d44df5972fd8ab8fcade4db1 # v3
+        with:
+          remove_android: true
+          remove_dotnet: true
+          remove_haskell: true
+          remove_tool_cache: true
+          remove_swap: true
+          remove_packages: "azure-cli google-cloud-cli microsoft-edge-stable google-chrome-stable firefox postgresql* temurin-* *llvm* mysql* dotnet-sdk-*"
+          remove_packages_one_command: true
+          remove_folders: "/usr/share/swift /usr/share/miniconda /usr/share/az* /usr/local/lib/node_modules /usr/local/share/chromium /usr/local/share/powershell /usr/local/julia /usr/local/aws-cli /usr/local/aws-sam-cli /usr/share/gradle"
+          # plain rm, slower than rmz by a few minutes: the action would download rmz from a release
+          # asset without checking it and run it as root
+          rm_cmd: "rm"
+          testing: false
+
+      - name: Setup more swap (for LTO)
+        if: inputs.runner == 'github'
+        uses: pierotofy/set-swap-space@fc79b3f67fa8a838184ce84a674ca12238d2c761 # master of 2025-05-08
+        with:
+          swap-size-gb: 25
+
+      - name: Build tools
+        run: |
+          sudo apt-get update -qq
+          # dwarves: pahole for the kernel's BTF (Ubuntu 24.04, the standard runner, has 1.25, as
+          # LineageOS's builds report; the larger runners' Ubuntu 26.04 has 1.31)
+          sudo apt-get install -y -qq --no-install-recommends bc bison flex libssl-dev libelf-dev dwarves \
+            cpio lz4 zstd zip unzip pkg-config
+          df -h / | tail -n 1
+
+      # downloads get a time limit of their own, as in a556b.yml, so a stalled transfer cannot hold
+      # the runner until the job's limit
+      - name: Sources (LineageOS's kernel, our parts at their pins, the installer)
+        timeout-minutes: 20
+        run: bash lineage/ci/build.sh fetch
+
+      - name: Compiler (AOSP clang r596125, as LineageOS uses)
+        timeout-minutes: 30
+        run: bash lineage/ci/build.sh toolchain
+
+      - name: The untouched kernel and its modules
+        run: bash lineage/ci/build.sh baseline
+
+      - name: The untouched kernel against LineageOS's published builds
+        run: bash lineage/ci/build.sh nightly
+
+      - name: Our source
+        run: bash lineage/ci/build.sh variant
+
+      - name: Our kernel
+        run: bash lineage/ci/build.sh image
+
+      - name: Gates
+        run: bash lineage/ci/build.sh gates
+
+      - name: Pack the zip
+        id: pack
+        run: bash lineage/ci/build.sh pack
+
+      - name: Report
+        run: bash lineage/ci/build.sh report
+
+      # The flashable zip itself, not a zip around it: with archive false the artifact is
+      # named after the file (name only feeds the action's log).
+      - name: Upload the zip
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.pack.outputs.name }}
+          path: ${{ steps.pack.outputs.zip }}
+          archive: false
+          if-no-files-found: error
+
+      # what the checks said, also when one of them stopped the job
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: report-${{ inputs.root }}-${{ github.run_id }}
+          path: lineage/report/
+          if-no-files-found: ignore
+          retention-days: 30

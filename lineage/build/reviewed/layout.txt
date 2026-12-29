@@ -1,0 +1,19 @@
+# Type changes that have been looked at member by member and judged harmless for the modules
+# LineageOS ships. "compare-layout.py --expect <this file>" fails on any change that is not listed
+# here with exactly this digest (the digest names the old and the new definition, so a different
+# change to the same type does not pass). Look at a new or altered entry with
+# "compare-layout.py <base vmlinux> <modified vmlinux> --show <name>" before adding its digest.
+#
+# <kind> <name>                  <digest>           # why it is harmless
+
+struct task_struct               b56ada99f600896b   # Droidspaces fix_sysvipc_kabi: sysvsem/sysvshm live in the ANDROID_KABI reserve slots 6-8 (bytes 3640-3663); size and every other offset unchanged; no module uses those slots
+struct tcp_sock                  024d5d7cf2f63f01   # BBRv3: fast_ack_mode and tlp_orig_data_app_limited take 3 of the 5 spare bits at byte 1715; no offset moves (scsc_wlan reads snd_cwnd, snd_una, prior_cwnd, all unchanged)
+struct tcp_skb_cb                c93bc8156dd4f7ae   # BBRv3: tx.first_tx_mstamp/delivered_mstamp become 32-bit pairs in the same 8-byte slots; size and offsets unchanged; no module defines or uses it
+struct rate_sample               1cc01bb8c5f1607e   # BBRv3: five members appended (72 -> 88); only handed to congestion-control hooks, which no module calls or implements
+struct tcp_bbr_info              530c62f0ac292615   # BBRv3: inet_diag info grows 20 -> 52; filled and read by the built-in inet_diag code only
+union tcp_cc_info                00b25c67cb4adacb   # contains struct tcp_bbr_info
+enum tcp_ca_event                f3ec5dc461b85e87   # BBRv3: CA_EVENT_TLP_RECOVERY = 6 appended, existing values unchanged
+struct getdents_callback         2962caa3201fec33   # SUSFS: one member added to the readdir callbacks, all local to fs/readdir.c (the fs/exportfs struct of the same name is unchanged)
+struct getdents_callback64       449da841981cedf9   # SUSFS, same
+struct compat_getdents_callback  1b897e5f16909c4f   # SUSFS, same
+struct compat_readdir_callback   afd29f45ea3fb8a1   # SUSFS, same

@@ -1,0 +1,18 @@
+# What the parts compile in from the git copies that apply-features.sh puts into the tree, for its
+# pins: their build files read the copy's git while the kernel is built (KernelSU-Next its version,
+# from the history; Baseband Guard its origin's address and commit; NoMount its number of commits,
+# only if the origin's address contains "nomount"). check-parts.py, the gate "parts" of gates.sh,
+# holds every built kernel against this list. The source checksum of ci/build.sh and
+# tested-sources.txt does not see git's data, so without this a kernel built from the same files
+# could differ here: a clone of another address or without its history, or git settings that rewrite
+# addresses (url.<x>.insteadOf) give other values.
+#
+# New pins: build once, read the values in the build's out-*/<folder>/.*.o.cmd (-D<name>=...),
+# check them, and write them here.
+#
+# <option>     <folder of the part's objects>  <name>                <value as compiled>
+CONFIG_KSU     drivers/kernelsu                KSU_VERSION           33767
+CONFIG_KSU     drivers/kernelsu                KSU_VERSION_TAG       "v3.4.2"
+CONFIG_BBG     security/baseband-guard         BBG_REPO              "https://github.com/vc-teahouse/Baseband-guard"
+CONFIG_BBG     security/baseband-guard         BBG_VERSION           "48d9fdea"
+CONFIG_NOMOUNT fs/nomount                      NOMOUNT_COMMIT_COUNT  "875"

@@ -1,0 +1,91 @@
+# Differences from the baseline configuration that have been reviewed. "compare-abi.py
+# --config-reviewed <this file>" fails on any other difference; options that change compiled module
+# code (its SILENT list) and =m/=y changes fail even if someone lists them here.
+# One entry per line, written as the line stands in the modified .config, or "CONFIG_X is not set".
+# All of these are built into the kernel (=y); none adds, removes or changes a module the ROM ships.
+
+# KernelSU-Next with SUSFS, and NoMount (absent in the root-less variant)
+CONFIG_KSU=y
+CONFIG_KSU_THRONE_TRACKER_ALWAYS_THREADED=y
+CONFIG_KSU_SUSFS=y
+CONFIG_KSU_SUSFS_ENABLE_LOG=y
+CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y
+CONFIG_KSU_SUSFS_OPEN_REDIRECT=y
+CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y
+CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y
+CONFIG_KSU_SUSFS_SPOOF_UNAME=y
+CONFIG_KSU_SUSFS_SUS_KSTAT=y
+CONFIG_KSU_SUSFS_SUS_MAP=y
+CONFIG_KSU_SUSFS_SUS_MOUNT=y
+CONFIG_KSU_SUSFS_SUS_PATH=y
+CONFIG_NOMOUNT=y
+
+# Baseband Guard: one more LSM at the end of the list
+CONFIG_BBG=y
+CONFIG_LSM="landlock,lockdown,yama,loadpin,safesetid,integrity,selinux,smack,tomoyo,apparmor,bpf,baseband_guard"
+
+# Droidspaces (containers): SysV IPC, POSIX message queues, namespaces, devtmpfs, macvlan.
+# Of all options in this file only SYSVIPC, USER_NS, PID_NS and DEVTMPFS are mentioned in a file
+# that is compiled into a module (module-view.py), always in a kernel header that swaps an inline
+# stub for the real function:
+#   DEVTMPFS, PID_NS, SYSVIPC: no module source calls one of the affected functions;
+#   USER_NS: bluetooth (a /proc listing) and tipc (a netlink dump) print a socket owner's user id
+#            through from_kuid(); built without USER_NS they print the id as the kernel holds it,
+#            not as a user namespace would show it. Nothing else differs.
+# task_struct's layout stays as reviewed in layout.txt.
+CONFIG_SYSVIPC=y
+CONFIG_SYSVIPC_SYSCTL=y
+CONFIG_SYSVIPC_COMPAT=y
+CONFIG_POSIX_MQUEUE=y
+CONFIG_POSIX_MQUEUE_SYSCTL=y
+CONFIG_IPC_NS=y
+CONFIG_PID_NS=y
+CONFIG_USER_NS=y
+CONFIG_DEVTMPFS=y
+CONFIG_MACVLAN=y
+
+# netfilter matches and targets (Droidspaces, TTL), IP sets, IPv6 NAT
+CONFIG_NETFILTER_XT_MATCH_ADDRTYPE=y
+CONFIG_NETFILTER_XT_MATCH_RECENT=y
+CONFIG_NETFILTER_XT_TARGET_LOG=y
+CONFIG_NETFILTER_XT_TARGET_HL=y
+CONFIG_NETFILTER_XT_SET=y
+CONFIG_NF_LOG_SYSLOG=y
+CONFIG_NF_LOG_IPV6=y
+CONFIG_IP_NF_TARGET_TTL=y
+CONFIG_IP6_NF_TARGET_HL=y
+CONFIG_IP6_NF_MATCH_HL=y
+CONFIG_IP6_NF_NAT=y
+CONFIG_IP6_NF_TARGET_MASQUERADE=y
+CONFIG_IP_SET=y
+CONFIG_IP_SET_MAX=65534
+CONFIG_IP_SET_BITMAP_IP=y
+CONFIG_IP_SET_BITMAP_IPMAC=y
+CONFIG_IP_SET_BITMAP_PORT=y
+CONFIG_IP_SET_HASH_IP=y
+CONFIG_IP_SET_HASH_IPMAC=y
+CONFIG_IP_SET_HASH_IPMARK=y
+CONFIG_IP_SET_HASH_IPPORT=y
+CONFIG_IP_SET_HASH_IPPORTIP=y
+CONFIG_IP_SET_HASH_IPPORTNET=y
+CONFIG_IP_SET_HASH_MAC=y
+CONFIG_IP_SET_HASH_NET=y
+CONFIG_IP_SET_HASH_NETIFACE=y
+CONFIG_IP_SET_HASH_NETNET=y
+CONFIG_IP_SET_HASH_NETPORT=y
+CONFIG_IP_SET_HASH_NETPORTNET=y
+CONFIG_IP_SET_LIST_SET=y
+
+# BBRv3 and queueing disciplines (cubic stays the default congestion control)
+CONFIG_TCP_CONG_ADVANCED=y
+CONFIG_TCP_CONG_BBR=y
+CONFIG_TCP_CONG_BBR3=y
+CONFIG_DEFAULT_CUBIC=y
+CONFIG_NET_SCH_CAKE=y
+CONFIG_NET_SCH_PIE=y
+CONFIG_NET_SCH_FQ_PIE=y
+
+# ntsync, tmpfs options
+CONFIG_NTSYNC=y
+CONFIG_TMPFS_XATTR=y
+CONFIG_TMPFS_POSIX_ACL=y
