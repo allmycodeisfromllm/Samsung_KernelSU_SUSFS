@@ -187,6 +187,16 @@ Approve a request for this environment only if you started *Build KernelSU-Next 
 The daily merge from WildKernels can bring in workflow files nobody here has read, and the approval
 is what keeps them away from the key.
 
+### LineageOS kernels (branch a556b-lineage)
+
+For LineageOS 24.0 on the A55 (a55x) instead of One UI, branch `a556b-lineage` builds LineageOS's own
+kernel source with our parts: with KernelSU-Next and SUSFS (`root=ksun`), as the base kernel for
+APatch (`root=apatch`), or without root. Its `lineage/README.md` says how, and what is checked. On
+`a556b` (and on `a556b-apatch`, which takes every change of `a556b`) the workflow `lineage.yml` is
+only a placeholder: run it with *Use workflow from: a556b-lineage*, or
+`gh workflow run lineage.yml --ref a556b-lineage`. Kernels of `lineage.yml` fit only LineageOS, those
+of `a556b.yml` only One UI.
+
 ---
 
 <div align="center">

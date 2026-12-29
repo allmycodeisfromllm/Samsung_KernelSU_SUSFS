@@ -1,0 +1,25 @@
+name: Build LineageOS kernel (a55x)
+
+# The workflow itself is on branch a556b-lineage (its lineage/README.md says what it builds and
+# checks). GitHub offers "Run workflow" only for workflow files that are on the default branch as
+# well, so this file stands in for it here: pick "Use workflow from: a556b-lineage", or
+#   gh workflow run lineage.yml --ref a556b-lineage
+# Run from any other branch, it stops at once.
+
+permissions: {}
+
+# Uses no cache, so it gets no cache access (see sync-upstream.yml).
+cache-mode: none
+
+on:
+  workflow_dispatch:
+
+jobs:
+  placeholder:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Pick branch a556b-lineage
+        run: |
+          echo "::error::This is only a placeholder: the workflow is on branch a556b-lineage. Run it with 'Use workflow from: a556b-lineage' (gh workflow run lineage.yml --ref a556b-lineage)."
+          exit 1
