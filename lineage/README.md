@@ -27,8 +27,9 @@ On GitHub: Actions → *Build LineageOS kernel (a55x)* → *Use workflow from: a
     gh workflow run lineage.yml --ref a556b-lineage -f root=apatch
 
 (`a556b`, the default branch, only has a placeholder of the workflow, because GitHub offers *Run
-workflow* only for files that are there as well.) On the free runner a run should take about an hour
-to an hour and a half: the untouched kernel with its modules, then ours, with ThinLTO on four cores.
+workflow* only for files that are there as well.) On the free runner a run takes about 45 minutes
+(the first two took 42 and 40): the untouched kernel with its modules, then ours, with ThinLTO on
+four cores.
 That runner has Ubuntu 24.04, whose pahole (1.25) is the one LineageOS's builds report. The larger
 runners (`runner=github-large`) have Ubuntu 26.04, with pahole 1.31 and Python 3.14: the gates do not
 mind (both kernels of a run are built on the same runner, and LineageOS's kernel lets modules load
@@ -136,10 +137,12 @@ them. GitLab's housekeeping may remove commits that are on no branch after a gra
 weeks, so the SUSFS pin may be gone from mid-January 2027. Then a `ksun` run stops and names the
 commit (the other kernels do not fetch these parts). To build the same source, run it with the
 inputs `deps_archive` and `deps_sha256`: the https address of a copy of `deps/` (a `.tar.zst` of the
-five folders with their `.git`, as the own ROM's `kernel/parts.tar.zst`) and its sha256. Or pin new
-commits: then the source is a new one, `build/parts.txt` takes the values they compile in (from
-`out-<root>/<folder>/.*.o.cmd`; `build/check-parts.py` names them), and the checks below have to be
-made anew.
+five folders with their `.git`, as the own ROM's `kernel/parts.tar.zst`) and its sha256. A copy of
+today's pins is the pre-release `lineage-parts-2026-12-29` of this repository, whose notes give both
+values: run 52549467370 built the same source from it (`5c05697e…`) as run 52537765745 did from the
+projects, and all gates passed in both. Or pin new commits: then the source is a new one,
+`build/parts.txt` takes the values they compile in (from `out-<root>/<folder>/.*.o.cmd`;
+`build/check-parts.py` names them), and the checks below have to be made anew.
 
 The installer is pinned too: `AK3_TREE` in `ci/build.sh` is the git tree of the reviewed files of
 branch `a55x-lineage`, and the fetch stops if the branch holds other files. After a change there,

@@ -85,7 +85,7 @@ on:
         options: [official own, official, own]
         default: official own
       runner:
-        description: Where to build (github = free standard runner, Ubuntu 24.04 with the pahole 1.25 of LineageOS's builds, about 1 to 1.5 hours; github-large = the organization's paid larger runner, Ubuntu 26.04 with pahole 1.31)
+        description: Where to build (github = free standard runner, Ubuntu 24.04 with the pahole 1.25 of LineageOS's builds, about 45 minutes; github-large = the organization's paid larger runner, Ubuntu 26.04 with pahole 1.31)
         required: true
         type: choice
         options: [github, github-large]
@@ -97,7 +97,7 @@ on:
         options: [8-core, 16-core, 32-core, 64-core, 96-core]
         default: 16-core
       deps_archive:
-        description: Empty, or our parts from this copy instead of from their projects, for when a pinned commit is gone there (https URL of a .tar.zst holding the part folders with their .git at the top, as the own ROM's kernel/parts.tar.zst)
+        description: Empty, or our parts from this copy instead of from their projects, for when a pinned commit is gone there (https URL of a .tar.zst holding the part folders with their .git at the top, as the own ROM's kernel/parts.tar.zst; the pre-release lineage-parts-2026-12-29 holds one for the current pins)
         type: string
         default: ""
       deps_sha256:
