@@ -2,7 +2,7 @@ name: add optimization patches
 description: >
   WildKernels' optimization action without the settings it has also changed since December 2026: 100
   timer ticks per second instead of 250, lazy RCU, autosleep, game controllers and more. The phone
-  keeps its stock modules, and those are compiled for 250 ticks
+  keeps its stock modules, and those are compiled for 250 ticks. Four of the patches stay out, too
 
 runs:
   using: composite
@@ -10,6 +10,23 @@ runs:
     - name: remember the settings
       shell: bash
       run: cp "$GKI_DEFCONFIG" "$RUNNER_TEMP/gki_defconfig.before"
+
+    # Four patches that WildKernels' action has since 2026-12-31 stay out. "fair" works against Samsung's
+    # scheduler (see the last step). The others do nothing for this phone: it does not use schedutil, and
+    # what they save in RCU and kernfs is too little to notice. Their steps apply what is in these files,
+    # so they get empty ones.
+    - name: leave four patches out
+      shell: bash
+      run: |
+        set -euo pipefail
+        for name in fair schedutil rcu_unbound kernfs_stackbuf; do
+          for file in "$KERNEL_PATCHES/common/${name}_$KERNEL_VER.patch" "$KERNEL_PATCHES/common/${name}_$KERNEL_VER"_*.patch; do
+            if [ -f "$file" ]; then
+              : > "$file"
+              echo "left out: ${file##*/}"
+            fi
+          done
+        done
 
     - name: apply WildKernels' patches
       uses: ./.github/actions/optimization
