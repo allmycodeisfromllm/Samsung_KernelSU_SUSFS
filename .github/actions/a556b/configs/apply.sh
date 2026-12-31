@@ -9,6 +9,10 @@ for c in OVERLAY_FS TMPFS_XATTR TMPFS_POSIX_ACL KALLSYMS KALLSYMS_ALL KPM; do
   "$COMMON/scripts/config" --file "$GKI_DEFCONFIG" --enable "CONFIG_$c"
 done
 
+# SUSFS leaves KernelSU's and its own symbols out of /proc/kallsyms unless told otherwise. WildKernels'
+# SUSFS action has told it otherwise since 2026-12-29; here the default stays.
+"$COMMON/scripts/config" --file "$GKI_DEFCONFIG" --undefine CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS
+
 # Samsung switches its own options on in this file, which is merged on top of gki_defconfig.
 samsung=$COMMON/arch/arm64/configs/s5e8845-bazel_defconfig
 [ -f "$samsung" ] || { echo "::error::$samsung is missing, Samsung's security options would stay on"; exit 1; }

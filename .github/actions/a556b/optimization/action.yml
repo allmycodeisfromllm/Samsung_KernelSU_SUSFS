@@ -22,3 +22,16 @@ runs:
         echo "WildKernels' settings left out:"
         diff "$before" "$GKI_DEFCONFIG" | sed -n 's/^> /  /p' || true
         cp "$before" "$GKI_DEFCONFIG"
+
+    # Samsung's scheduler module (ems.ko, a stock module) lets a CPU that goes idle take work from the
+    # other cluster only if the CPU's idle periods last 0.5 ms or more on average, and the kernel caps
+    # that average at twice the migration cost. WildKernels' "fair" patch of December 2026 sets the cost
+    # to 0, so every idle period would look too short.
+    - name: stop if the patches work against Samsung's scheduler
+      shell: bash
+      run: |
+        set -euo pipefail
+        if ! grep -qE '^[a-z_ ]*unsigned int sysctl_sched_migration_cost[[:space:]]*= 500000UL;' "$COMMON/kernel/sched/fair.c"; then
+          echo "::error::WildKernels' optimization patches change the scheduler's migration cost, which Samsung's ems.ko relies on. Leave that patch out, or build with optimization switched off"
+          exit 1
+        fi
