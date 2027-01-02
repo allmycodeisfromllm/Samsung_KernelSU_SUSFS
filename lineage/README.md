@@ -11,14 +11,15 @@ branch `lineage-24.0`, at the commit the published builds carry) with the parts 
 | `none` | no root solution |
 
 All three also get Baseband Guard, Droidspaces support, ntsync, BBRv3, IPv6 NAT, TTL targets, the
-unicode fix and WildKernels' optimization patches (each can be switched off). HZ stays 250, and
-nothing moves between module and built-in: LineageOS's own driver files (304 of them) have to load.
+unicode fix and WildKernels' optimization patches (each can be switched off), and, without a switch,
+the fixes LineageOS's kernel lacks (see *Fixes*). HZ stays 250, and nothing moves between module and
+built-in: LineageOS's own driver files (304 of them) have to load.
 
-**Not tested on a phone.** The three default sources (`ksun`, `apatch`, `none`, all features on) were
-built on a PC with this branch's steps; the `ksun` and `apatch` builds were started in the emulated
-phone with LineageOS's own drivers, and the `none` source as the PC project's rootless kernel
-(`tested-sources.txt`). The `ksun` source is also that of the kernel in our own LineageOS ROM.
-Nothing from here has run on the A55 itself, and the `apatch` kernel has not been patched yet.
+**Not tested on a phone as they are now.** The three default sources (`ksun`, `apatch`, `none`, all
+features on) were built on a PC with this branch's steps, and the `ksun` and `apatch` builds were
+started in the emulated phone with LineageOS's own drivers (`tested-sources.txt`). The `ksun` source
+as it was before the fixes is that of the kernel in our own LineageOS ROM, which has run on the A55
+since 2026-12-29. The `apatch` kernel has not been patched yet.
 
 ## Running it
 
@@ -32,8 +33,8 @@ workflow* only for files that are there as well.) On the free runner a run takes
 four cores.
 That runner has Ubuntu 24.04, whose pahole (1.25) is the one LineageOS's builds report. The larger
 runners (`runner=github-large`) have Ubuntu 26.04, with pahole 1.31 and Python 3.14: the gates do not
-mind (both kernels of a run are built on the same runner, and LineageOS's kernel lets modules load
-with other type data, `CONFIG_MODULE_ALLOW_BTF_MISMATCH`), but the kernel's type data (BTF) and its
+mind (both kernels of a run are built on the same runner, and our kernels let modules load with
+other type data, `CONFIG_MODULE_ALLOW_BTF_MISMATCH`), but the kernel's type data (BTF) and its
 `CONFIG_PAHOLE_VERSION` then differ from LineageOS's. The job summary names the tools of each run.
 The result is the artifact `a55x-LOS24.0-g<commit><suffix>...-AnyKernel3.zip` (the zip itself), and
 `report-<root>-<run>` with the logs; the job summary says what was built and checked.
@@ -85,10 +86,30 @@ script's header lists all settings; the stages can be run one by one.
    | managers | the manager apps KernelSU-Next obeys are the ones chosen |
    | parts | what KernelSU-Next, Baseband Guard and NoMount compiled in from their git copies (version, origin, commit, build number) is what their pins give (`build/parts.txt`): another clone address or a shallow clone would change it unseen by the source checksum |
    | root | the root solution is the one chosen (for `apatch`: no KernelSU, KALLSYMS and KALLSYMS_ALL on, init memory kept) |
+   | type-data | drivers whose type data (BTF) is of another build are loaded: `CONFIG_MODULE_ALLOW_BTF_MISMATCH` is on. LineageOS's settings had it at the pinned commit and lost it on 2026-12-29 (4316d299f546); without it a rebuilt kernel refuses most of the ROM's drivers, and the phone does not start |
    | rom-drivers | the drivers LineageOS's build and our own ROM bring (`roms/*.needs`) find every symbol they need, with their CRC |
 
 8. **pack**: the AnyKernel3 zip. Its `pack.sh` packs only an Image with a record of passing today's
    gates.
+
+## Fixes
+
+Every kernel gets these, whatever `root` is. They have to apply exactly (`FIXES` in
+`build/apply-features.sh`): when LineageOS has repaired something, its patch no longer applies, the
+run stops, and the patch goes.
+
+| patch | |
+|---|---|
+| `0005-exec-...` | CVE-2026-98260: when a program with several threads starts another one and that fails, the kernel could go on using a timer it had already freed, which any app can cause. Fixed in Linux 6.1.191 |
+| `0006-f2fs-...` | reserving space for a pinned file on the data partition never ended, and after it nothing could be written there any more. Left over from LineageOS's merge with Samsung's source |
+| `0007-usb-...` | pulling the USB cable while USB tethering was busy crashed the kernel. Linux checks for it, Samsung's version of the file does not |
+
+The last two were reproduced in the emulator, and no longer happen with the patches. LineageOS's own
+kernel still had all three on 2026-12-31 (4316d299f546).
+
+Left alone: shrinking the data partition while it is in use hangs as well, because LineageOS's
+`f2fs_resize_fs()` gives back a write permission it never took. Only root can ask for it
+(`F2FS_IOC_RESIZE_FS`), and nothing in LineageOS is known to do so.
 
 ## Flashing, and system updates
 
@@ -139,10 +160,11 @@ commit (the other kernels do not fetch these parts). To build the same source, r
 inputs `deps_archive` and `deps_sha256`: the https address of a copy of `deps/` (a `.tar.zst` of the
 five folders with their `.git`, as the own ROM's `kernel/parts.tar.zst`) and its sha256. A copy of
 today's pins is the pre-release `lineage-parts-2026-12-29` of this repository, whose notes give both
-values: run 52549467370 built the same source from it (`5c05697e…`) as run 52537765745 did from the
-projects, and all gates passed in both. Or pin new commits: then the source is a new one,
-`build/parts.txt` takes the values they compile in (from `out-<root>/<folder>/.*.o.cmd`;
-`build/check-parts.py` names them), and the checks below have to be made anew.
+values: run 52549467370 built the same source from it (`5c05697e…`, before the fixes) as run
+52537765745 did from the projects, and all gates passed in both. Or pin new commits: then the source
+is a new one, `build/parts.txt` takes the values they compile in (from
+`out-<root>/<folder>/.*.o.cmd`; `build/check-parts.py` names them), and the checks below have to be
+made anew.
 
 The installer is pinned too: `AK3_TREE` in `ci/build.sh` is the git tree of the reviewed files of
 branch `a55x-lineage`, and the fetch stops if the branch holds other files. After a change there,
@@ -154,7 +176,7 @@ A kernel from here fits only LineageOS builds of the pinned commit. When Lineage
 new one (`nightly` warns), on a PC with the new build's files:
 
 1. pin the new commit (`LOS_COMMIT` in `build/apply-features.sh`) and check that every patch still
-   applies;
+   applies. Where one of the fixes does not, look whether LineageOS has it by now, and drop it then;
 2. build the baseline and save the facts of the new build:
    `build/check-nightly.py out-base <date> --save nightly`;
 3. save the needs of the new build's drivers, and of our own ROM's once it is rebuilt:
@@ -172,7 +194,7 @@ new one (`nightly` warns), on a PC with the new build's files:
 | `build/reviewed/` | the reviewed differences the gates accept |
 | `nightly/<date>/` | what was read of a published LineageOS build that matched |
 | `roms/*.needs` | what each ROM's drivers need from the kernel |
-| `patches/` | the APatch patch |
+| `patches/` | the fixes every kernel gets (0005 to 0007), and the patch of the `apatch` kernel (0004) |
 | `tested-sources.txt` | sources that were built and started before |
 
 `/proc/config.gz` of these kernels shows `CONFIG_IP6_NF_NAT` as off although IPv6 NAT is built in: the

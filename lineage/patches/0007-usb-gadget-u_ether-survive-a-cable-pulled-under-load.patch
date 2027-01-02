@@ -1,0 +1,60 @@
+Subject: [PATCH] usb: gadget: u_ether: survive a cable pulled under load
+
+Pulling the USB cable while the USB network (tethering) is sending can
+crash the kernel: gether_disconnect() sets dev->port_usb to NULL while
+another CPU is in the middle of eth_start_xmit(), which then reads
+port_usb->supports_multi_frame. Linux checks for that, Samsung's version
+of this file and with it LineageOS's (at the pinned commit and still at
+4316d299f546) does not. Samsung's tx_task() reads port_usb without a
+check as well, also from the timer that sends collected packets.
+
+Put Linux's check back and give tx_task() one.
+
+Reproduced in the emulator with the kernel's own dummy_hcd as the cable:
+unplugging under load stops LineageOS's kernel with our features, and our
+One UI kernel from Samsung's 6.1.93 source, within a few rounds ("Unable
+to handle kernel read ... at virtual address 0000000000000104", pc:
+eth_start_xmit). With this change the same test passes.
+
+Drop this patch when LineageOS has repaired it: then it no longer applies,
+and apply-features.sh stops here.
+---
+diff --git a/drivers/usb/gadget/function/u_ether.c b/drivers/usb/gadget/function/u_ether.c
+--- a/drivers/usb/gadget/function/u_ether.c
++++ b/drivers/usb/gadget/function/u_ether.c
+@@ -522,14 +522,23 @@
+ 
+ static int tx_task(struct eth_dev *dev, struct usb_request *req)
+ {
+-	struct usb_ep *in = dev->port_usb->in_ep;
++	struct gether *link = READ_ONCE(dev->port_usb);
++	struct usb_ep *in;
+ 	int length = req->length;
+ 	int retval;
+ 
++	/*
++	 * gether_disconnect() clears port_usb before it stops the endpoints,
++	 * and the tx timer may still fire after that.
++	 */
++	if (!link)
++		return -ENOTCONN;
++	in = link->in_ep;
++
+ 	req->complete = tx_complete;
+ 
+ 	/* NCM requires no zlp if transfer is dwNtbInMaxSize */
+-	if (dev->port_usb->is_fixed && length == dev->port_usb->fixed_in_len &&
++	if (link->is_fixed && length == link->fixed_in_len &&
+ 		(length % in->maxpacket) == 0)
+ 		req->zero = 0;
+ 	else
+@@ -710,7 +719,8 @@
+ 			/* Multi frame CDC protocols may store the frame for
+ 			 * later which is not a dropped frame.
+ 			 */
+-			if (dev->port_usb->supports_multi_frame)
++			if (dev->port_usb &&
++					dev->port_usb->supports_multi_frame)
+ 				goto multiframe;
+ 			goto drop;
+ 		}

@@ -21,6 +21,9 @@
 #     three upstream setup scripts are done here, from the pinned clones in $DEPS
 #   - every patch has to apply without rejects (the upstream job tolerates a failing SUSFS patch)
 #
+# In every kernel, without a switch: the fixes LineageOS's kernel lacks (../patches, FIXES below), and
+# CONFIG_MODULE_ALLOW_BTF_MISMATCH, without which a rebuilt kernel refuses the ROM's drivers.
+#
 # The tree must be an untouched checkout. To start over (-ff: the component repos copied into the
 # tree are git repositories, which a single -f leaves alone):
 #   git -C <tree> reset -q --hard && git -C <tree> clean -ffdxq
@@ -81,12 +84,23 @@ SUSFS_PIN=2a35334b3af665f6f98fb1246cd9f70dd810e12d                   # pershoot/
 NOMOUNT_PIN=950d2ca6193d26fcd460e39397c31758e04d06ae                 # maxsteeel/nomount v2.4.0
 BBG_PIN=48d9fdea643bcb41d204541400e9d8656b97a54f                     # vc-teahouse/Baseband-guard
 
+# --- fixes that are in no LineageOS kernel yet, files in ../patches ---------------------------------
+# Each has to apply exactly (no fuzz): once LineageOS has a fix, or the code around it changes, the run
+# stops here, and the patch is looked at again or dropped.
+FIXES="
+0005-exec-cleanup-POSIX-timers-right-after-de_thread.patch
+0006-f2fs-release-the-checkpoint-lock-only-once-for-pinned-files.patch
+0007-usb-gadget-u_ether-survive-a-cable-pulled-under-load.patch
+"   # 0005: CVE-2026-98260, fixed in Linux 6.1.191. 0006: the data partition froze after space was reserved for a
+    # pinned file. 0007: pulling the USB cable while the USB network was busy crashed the kernel
+
 die() { echo "apply-features: $*" >&2; exit 1; }
 step() { printf '\n==== %s\n' "$1"; }
 
 [ $# -eq 1 ] || die "usage: apply-features.sh <kernel tree>"
 APATCH_PATCH=$(realpath -m "$HERE/../patches/0004-arm64-mm-keep-init-memory-reserved-for-APatch.patch")
 [ "$APATCH" != true ] || [ -f "$APATCH_PATCH" ] || die "APATCH=true needs $APATCH_PATCH"
+for f in $FIXES; do [ -f "$HERE/../patches/$f" ] || die "the fix patches/$f is missing"; done
 # The pinned KernelSU-Next is pershoot's SUSFS fork: its sources include headers only the SUSFS step
 # installs. SUSFS and NoMount hook into KernelSU and are not applied without it.
 if [ "$KSUN" = true ] && [ "$SUSFS" != true ]; then die "KSUN=true needs SUSFS=true with this KernelSU-Next pin"; fi
@@ -144,6 +158,13 @@ before_last_endmenu() { # <file> <line>
        END { if (!last) exit 1; for (i = 1; i <= NR; i++) { if (i == last) print add; print a[i] } }' "$1" > "$1.tmp"
   mv "$1.tmp" "$1"
 }
+
+step "Fixes LineageOS's kernel lacks"
+for f in $FIXES; do
+  echo "patch patches/$f"
+  patch -p1 -d "$K" --fuzz=0 --no-backup-if-mismatch < "$HERE/../patches/$f" \
+    || die "patches/$f does not apply to this source: see whether LineageOS has the fix by now"
+done
 
 # --- KernelSU-Next (root-setup, flavor "next" with SUSFS) --------------------------------------------
 if [ "$KSUN" = true ]; then
@@ -326,6 +347,11 @@ fi
 # also turn off (UH, RKP, KDP, DEFEX, PROCA, FIVE, KNOX_NCM) do not exist in this tree.
 step "Kernel configuration"
 for c in OVERLAY_FS TMPFS_XATTR TMPFS_POSIX_ACL KALLSYMS KALLSYMS_ALL; do cfg --enable "CONFIG_$c"; done
+# Our kernel's type data (BTF) differs from the ROM's, and the type data in the ROM's drivers builds on
+# the ROM's. Without this option the kernel refuses such a driver, and the phone does not start.
+# LineageOS's own configuration has it at the pinned commit but lost it in 4316d299f546 (2026-12-29),
+# which fits LineageOS: its kernel and drivers come out of one build. Gate type-data checks the result.
+cfg --enable CONFIG_MODULE_ALLOW_BTF_MISMATCH
 
 step "Kernel name"
 grep -q '^echo "\$res"$' <(tail -n 1 "$K/scripts/setlocalversion") || die "scripts/setlocalversion does not end in echo \"\$res\""

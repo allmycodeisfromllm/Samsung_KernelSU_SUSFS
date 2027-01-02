@@ -23,7 +23,7 @@
 # (arch/arm64/boot/Image.gates-passed, with the Image's sha256 and the names of the gates); pack.sh
 # packs no other Image, and none whose record is older than one of the gates.
 set -uo pipefail
-GATES="published baseline-files modified-files commit exports layouts headers generated protected closed-range managers parts root rom-drivers"
+GATES="published baseline-files modified-files commit exports layouts headers generated protected closed-range managers parts root type-data rom-drivers"
 if [ $# -eq 3 ] && [ "$1" = --passed ]; then
   [ -f "$2" ] || { echo "there is no record of passing build/gates.sh: $2 is missing"; exit 1; }
   [ "$(head -n 1 "$2" | cut -d' ' -f1)" = "$3" ] || { echo "$2 is the record of another Image"; exit 1; }
@@ -98,6 +98,24 @@ root_solution() {
   esac
   return $rc
 }
+type_data() {
+  # btf_module_notify() in kernel/bpf/btf.c: a driver whose type data (BTF) does not build on this
+  # kernel's is loaded without it, or refused (-EINVAL), as CONFIG_MODULE_ALLOW_BTF_MISMATCH says. A
+  # rebuilt kernel never has the type data of the ROM's kernel. Each of the two messages is only in
+  # an Image that takes its way, so the Image is read, and the configuration next to it.
+  local cfg=$MOD/.config image=$MOD/arch/arm64/boot/Image loads=no refuses=no rc=0
+  grep -qa 'Kernel module BTF mismatch detected' "$image" && loads=yes
+  grep -qa 'failed to validate module \[%s\] BTF' "$image" && refuses=yes
+  echo "a driver with other type data is loaded: $loads; refused: $refuses"
+  if ! grep -qx 'CONFIG_DEBUG_INFO_BTF_MODULES=y' "$cfg"; then
+    echo "CONFIG_DEBUG_INFO_BTF_MODULES is off: this kernel does not look at the type data of drivers"
+    [ $refuses = no ] || { echo "but the Image does: it is not the one of this configuration"; rc=1; }
+    return $rc
+  fi
+  grep -qx 'CONFIG_MODULE_ALLOW_BTF_MISMATCH=y' "$cfg" || { echo "CONFIG_MODULE_ALLOW_BTF_MISMATCH is off: this kernel would refuse the ROM's drivers, and the phone would not start"; rc=1; }
+  [ $loads = yes ] && [ $refuses = no ] || { echo "the Image would refuse the ROM's drivers"; rc=1; }
+  return $rc
+}
 rom_drivers() {
   local name list rc=0
   FITS=""
@@ -132,6 +150,7 @@ gate closed-range "what the bootloader closes to devices ends before memory the 
 gate managers "the manager apps the kernel obeys are the ones chosen (MANAGERS=$MANAGERS)" python3 "$HERE/check-managers.py" "$MOD" "$MANAGERS"
 gate parts "what the parts compiled in from their git copies is what their pins give (build/parts.txt)" python3 "$HERE/check-parts.py" "$MOD"
 gate root "the root solution is the one chosen (ROOT=$ROOT)" root_solution
+gate type-data "drivers whose type data is of another build are loaded" type_data
 gate rom-drivers "the drivers the ROMs bring find what they need (ROMS=$ROMS)" rom_drivers
 
 echo
