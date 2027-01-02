@@ -4,9 +4,11 @@
   settings.py check <ikconfig.txt> [<option>=<value> ...]
       lists every setting that differs. Exit 0: the chosen options explain them all, 1: they do not
   settings.py store <ikconfig.txt> "<run, date, source>"
-      makes default.config from the ikconfig.txt of a build with the default options
+      makes default-<Linux version>.config from the ikconfig.txt of a build with the default options
 
-default.config, beside this script, has the settings of a build with the default options of a556b.yml.
+default-<Linux version>.config, beside this script, has the settings of a build with the default options of
+a556b.yml: one list for each Linux version of our source. A kernel of a version without a list is compared
+with the list of the next older one.
 Other options change what EFFECTS says and nothing else. Any further difference came unasked, with a
 new version of WildKernels' steps, of KernelSU-Next, NoMount or Baseband-guard, or of the source.
 Run with python3 -I; standard library only.
@@ -16,11 +18,11 @@ import os
 import re
 import sys
 
-DEFAULT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'default.config')
+HERE = os.path.dirname(os.path.abspath(__file__))
 
 # What an option changes when it is not at its default. A name alone means that this setting is off, and
-# * stands for the rest of any name in default.config. Later words and lines overrule earlier ones. A line
-# with two options is for both together.
+# * stands for the rest of any name in the list. Later words and lines overrule earlier ones. A line
+# with two options is for both together, and linux=<version> is for kernels compared with that version's list.
 EFFECTS = {
     'ksun=false': 'KSU* NOMOUNT',
     'susfs=false': 'KSU_*',
@@ -28,6 +30,7 @@ EFFECTS = {
     'bbg=false': 'BBG* LSM="landlock,lockdown,yama,loadpin,safesetid,integrity,selinux,smack,tomoyo,apparmor,bpf"',
     'droidspace=false': 'SYSVIPC* POSIX_MQUEUE* IPC_NS PID_NS USER_NS DEVTMPFS MACVLAN NETFILTER_XT_MATCH_RECENT'
                         ' NETFILTER_XT_TARGET_LOG NF_LOG_IPV6 NF_LOG_SYSLOG',
+    'droidspace=false linux=6.1.177': 'POSIX_MQUEUE=y POSIX_MQUEUE_SYSCTL=y IPC_NS=y',  # on without Droidspaces too
     'macvlan=false': 'MACVLAN',
     'ntsync=false': 'NTSYNC',
     'bbrv3=false': 'TCP_CONG_ADVANCED TCP_CONG_BBR* DEFAULT_CUBIC NET_SCH_CAKE NET_SCH_PIE NET_SCH_FQ_PIE',
@@ -63,9 +66,24 @@ def read(path):
     return settings
 
 
+def linux(path):
+    """The Linux version that an ikconfig.txt belongs to."""
+    with open(path, encoding='utf-8') as f:
+        m = re.search(r'^# Linux/arm64 ([\d.]+)\S* Kernel Configuration$', f.read(), re.M)
+    return m[1] if m else sys.exit(f'::error::{path} does not say which Linux version it belongs to')
+
+
+def nearest(version):
+    """The version whose list a kernel of this version is compared with: its own, or the next older one."""
+    def key(v):
+        return [int(n) for n in v.split('.')]
+    have = [m[1] for m in (re.fullmatch(r'default-([\d.]+)\.config', name) for name in os.listdir(HERE)) if m]
+    return max((v for v in have if key(v) <= key(version)), key=key, default=min(have, key=key))
+
+
 def store(path, note):
     settings = read(path)
-    with open(DEFAULT, 'w', encoding='utf-8') as f:
+    with open(os.path.join(HERE, f'default-{linux(path)}.config'), 'w', encoding='utf-8') as f:
         f.write(f'# The settings of a default build: {note}\n'
                 '# Made by settings.py, without the lines about the compiler and other tools. IP6_NF_NAT is really on:\n'
                 "# WildKernels' IPv6_NAT step makes every kernel say that it is off.\n")
@@ -74,10 +92,13 @@ def store(path, note):
 
 
 def check(path, options):
-    default, kernel = read(DEFAULT), read(path)
+    version = linux(path)
+    listed = nearest(version)
+    stored = os.path.join(HERE, f'default-{listed}.config')
+    default, kernel = read(stored), read(path)
     expected, reason = dict(default), {}
     for when, effect in EFFECTS.items():
-        if set(when.split()) <= set(options):
+        if set(when.split()) <= {*options, f'linux={listed}'}:
             for word in effect.split():
                 pattern, _, value = word.partition('=')
                 for name in fnmatch.filter(default, pattern) or [pattern]:
@@ -95,10 +116,12 @@ def check(path, options):
         else:
             wrong.append((name, was, now, f'**should be {show(should)}**' + (f' with `{reason[name]}`' if name in reason else '')))
 
-    with open(DEFAULT, encoding='utf-8') as f:
+    with open(stored, encoding='utf-8') as f:
         note = f.readline().partition(': ')[2].strip()
     print('## Kernel settings:', f'{len(wrong)} not as expected' if wrong else 'as expected')
-    print(f'\n{len(names)} settings compared with those of a default build ({note}).')
+    print(f'\n{len(names)} settings compared with those of a default build of Linux {listed} ({note}).')
+    if listed != version:
+        print(f'There is no list for Linux {version} yet.')
     if wrong or new or chosen:
         print('\n| setting | default build | this kernel | |\n| --- | --- | --- | --- |')
         for name, was, now, why in wrong + new + chosen:
